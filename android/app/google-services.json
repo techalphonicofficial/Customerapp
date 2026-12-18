@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "905544711310",
+    "firebase_url": "https://valiantlimotoronto-a8fa9-default-rtdb.firebaseio.com",
+    "project_id": "valiantlimotoronto-a8fa9",
+    "storage_bucket": "valiantlimotoronto-a8fa9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:905544711310:android:c17a57e2d65e215348dddf",
+        "android_client_info": {
+          "package_name": "com.valiantlimo.customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdhV67_NgyIjnhZa-4NSbW11NYpS7YnEs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
