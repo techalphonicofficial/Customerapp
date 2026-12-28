@@ -87,7 +87,11 @@ const FleetScreen = ({ onBack, onOpenVehicle }: FleetScreenProps) => {
         }
         renderItem={({ item, index }) => (
           <EnterView fromY={24} delay={Math.min(index, 4) * 70}>
-            <VehicleCard vehicle={item} onPress={() => onOpenVehicle(item)} />
+            <VehicleCard
+              showFacilities
+              vehicle={item}
+              onPress={() => onOpenVehicle(item)}
+            />
           </EnterView>
         )}
         ListHeaderComponent={

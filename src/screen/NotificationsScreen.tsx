@@ -22,7 +22,6 @@ import {
   useNotificationsStore,
 } from '../store';
 import {
-  Button,
   COLORS,
   ErrorCard,
   MAX_CONTENT_WIDTH,
@@ -95,20 +94,39 @@ const NotificationsScreen = ({
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" />
-      <PageHeader title="Notifications" onBack={onBack} />
-
-      {unread > 0 ? (
-        <View style={styles.toolbar}>
-          <Text style={styles.toolbarText}>{unread} unread</Text>
-          <Button
-            variant="text"
-            size="sm"
-            style={styles.markAll}
-            label="Mark all as read"
+      <PageHeader
+        title="Notifications"
+        eyebrow={
+          unread > 0
+            ? `${unread} unread`
+            : isLoaded
+            ? 'All caught up'
+            : undefined
+        }
+        onBack={onBack}
+        action={
+          // Mark all as read: a check in the header, grey when none is unread.
+          <TouchableOpacity
+            style={[styles.markAll, unread <= 0 && styles.markAllOff]}
             onPress={() => markRead()}
-          />
-        </View>
-      ) : null}
+            disabled={unread <= 0}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Mark all as read"
+            accessibilityState={{ disabled: unread <= 0 }}
+          >
+            <View
+              style={[
+                styles.check,
+                {
+                  borderColor:
+                    unread > 0 ? COLORS.brandDark : COLORS.placeholder,
+                },
+              ]}
+            />
+          </TouchableOpacity>
+        }
+      />
 
       {showSkeleton ? (
         <View style={styles.list}>
@@ -167,17 +185,23 @@ const NotificationsScreen = ({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.page },
   flex: { flex: 1 },
-  toolbar: {
-    flexDirection: 'row',
+  markAll: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.card,
+    justifyContent: 'center',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 4,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
   },
-  toolbarText: { fontSize: 13.5, color: COLORS.muted },
-  markAll: { marginRight: -12 },
+  markAllOff: { opacity: 0.55 },
+  check: {
+    width: 8,
+    height: 14,
+    borderRightWidth: 2.4,
+    borderBottomWidth: 2.4,
+    transform: [{ rotate: '45deg' }],
+    marginTop: -3,
+  },
   // Wide screens: a centred 480 column (+ the side padding).
   list: {
     padding: 16,

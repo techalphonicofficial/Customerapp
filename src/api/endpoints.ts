@@ -14,6 +14,7 @@ export const ENDPOINTS = {
     VERIFY_OTP: '/v1/customer/auth/otp/verify',
     SEND_EMAIL_OTP: '/v1/customer/auth/email/send',
     VERIFY_EMAIL_OTP: '/v1/customer/auth/email/verify',
+    GOOGLE: '/v1/customer/auth/google',
     REFRESH: '/v1/customer/auth/refresh',
     LOGOUT: '/v1/customer/auth/logout',
   },

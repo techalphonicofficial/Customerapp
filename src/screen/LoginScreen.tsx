@@ -87,6 +87,8 @@ const LoginScreen = ({
   const clearNotice = useAuthStore(state => state.clearNotice);
   const sendOtp = useAuthStore(state => state.sendOtp);
   const verifyOtp = useAuthStore(state => state.verifyOtp);
+  const signInWithGoogle = useAuthStore(state => state.signInWithGoogle);
+  const isGoogleSigningIn = useAuthStore(state => state.isGoogleSigningIn);
   const clearOtpSession = useAuthStore(state => state.clearOtpSession);
   const clearError = useAuthStore(state => state.clearError);
 
@@ -287,6 +289,16 @@ const LoginScreen = ({
     clearOtpSession();
     setOtpCode('');
     setLocalError('');
+  };
+
+  const handleGooglePress = async () => {
+    setLocalError('');
+    setSocialNotice('');
+    clearError();
+    Keyboard.dismiss();
+    if (await signInWithGoogle()) {
+      onLoginSuccess?.();
+    }
   };
 
   const handleSocialPress = (provider: 'Google' | 'Facebook') => {
@@ -573,7 +585,8 @@ const LoginScreen = ({
                                   G
                                 </Text>
                               }
-                              onPress={() => handleSocialPress('Google')}
+                              loading={isGoogleSigningIn}
+                              onPress={handleGooglePress}
                             />
                           ) : null}
                           {showFacebookAuth ? (

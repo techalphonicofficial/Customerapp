@@ -2,8 +2,15 @@
  * One car ride of a booking (a round trip has two): status, chauffeur, car,
  * times, after-trip charges and the live map (see /docs/customer, 11h).
  */
-import React from 'react';
-import { Image, Linking, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  Image,
+  Linking,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import {
   formatDateTime,
   formatMoney,
@@ -11,7 +18,8 @@ import {
   resolveMediaUrl,
   toLocalTime,
 } from '../api';
-import type { Trip, TripStatus } from '../store';
+import type { PayChauffeur, Trip, TripStatus } from '../store';
+import { CarPhotoRow, FacilityChips, PhotoViewer } from './carPhotos';
 import LiveTripMap from './LiveTripMap';
 import { BUTTON_MAX_FONT_SCALE, Button, COLORS } from './ui';
 
@@ -38,6 +46,13 @@ export const currentLeg = (trips: Trip[]): Trip | null =>
   trips[trips.length - 1] ??
   null;
 
+/** How the passenger paid the chauffeur (trips[].paidInCar.methods). */
+const PAID_METHOD_TEXT: Record<'cash' | 'card_machine' | 'in_car', string> = {
+  cash: 'cash',
+  card_machine: 'card machine',
+  in_car: 'in the car',
+};
+
 const clock = (iso: string, timezone: string) => {
   const t = toLocalTime(new Date(iso), timezone);
   return formatTime(t.hour, t.minute);
@@ -60,46 +75,92 @@ const initials = (name: string) =>
     .map(part => part[0]?.toUpperCase())
     .join('');
 
-const ChauffeurCard = ({ trip }: { trip: Trip }) => {
+/** The chauffeur's face (tap → larger); the first letters without a photo. */
+const ChauffeurPhoto = ({
+  name,
+  photoUrl,
+}: {
+  name: string;
+  photoUrl: string | null;
+}) => {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const photo = resolveMediaUrl(photoUrl);
+  if (!photo || photo === failedUrl) {
+    return (
+      <View style={[styles.avatar, styles.avatarEmpty]}>
+        <Text style={styles.avatarText}>{initials(name)}</Text>
+      </View>
+    );
+  }
+  return (
+    <>
+      <TouchableOpacity
+        onPress={() => setIsOpen(true)}
+        activeOpacity={0.85}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`Photo of ${name}`}
+      >
+        <Image
+          source={{ uri: photo }}
+          style={styles.avatar}
+          onError={() => setFailedUrl(photo)}
+        />
+      </TouchableOpacity>
+      <PhotoViewer
+        photos={[{ url: photo, label: name }]}
+        startIndex={isOpen ? 0 : null}
+        onClose={() => setIsOpen(false)}
+      />
+    </>
+  );
+};
+
+/** Who and what is coming: face, car, photos of the car, what it has. */
+const ChauffeurCard = ({
+  trip,
+  onReload,
+}: {
+  trip: Trip;
+  onReload: () => Promise<void> | void;
+}) => {
   const chauffeur = trip.chauffeur;
   if (!chauffeur) {
     return null;
   }
-  const photo = resolveMediaUrl(chauffeur.photoUrl);
   return (
     <View style={styles.chauffeur}>
-      {photo ? (
-        <Image source={{ uri: photo }} style={styles.avatar} />
-      ) : (
-        <View style={[styles.avatar, styles.avatarEmpty]}>
-          <Text style={styles.avatarText}>{initials(chauffeur.name)}</Text>
-        </View>
-      )}
-      <View style={styles.flex}>
-        <Text style={styles.label}>YOUR CHAUFFEUR</Text>
-        <Text style={styles.name} numberOfLines={1}>
-          {chauffeur.name}
-          {chauffeur.rating !== null ? (
-            <Text style={styles.rating}>
-              {'  '}★ {chauffeur.rating.toFixed(1)}
+      <View style={styles.chauffeurRow}>
+        <ChauffeurPhoto name={chauffeur.name} photoUrl={chauffeur.photoUrl} />
+        <View style={styles.flex}>
+          <Text style={styles.label}>YOUR CHAUFFEUR</Text>
+          <Text style={styles.name} numberOfLines={1}>
+            {chauffeur.name}
+            {chauffeur.rating !== null ? (
+              <Text style={styles.rating}>
+                {'  '}★ {chauffeur.rating.toFixed(1)}
+              </Text>
+            ) : null}
+          </Text>
+          {trip.car ? (
+            <Text style={styles.car} numberOfLines={2}>
+              {carText(trip.car)}
             </Text>
           ) : null}
-        </Text>
-        {trip.car ? (
-          <Text style={styles.car} numberOfLines={2}>
-            {carText(trip.car)}
-          </Text>
+        </View>
+        {/* No call once this leg is over (done, cancelled or no-show). */}
+        {chauffeur.phone && !isLegFinished(trip.status) ? (
+          <Button
+            variant="dark"
+            size="sm"
+            label="Call"
+            accessibilityLabel={`Call ${chauffeur.name}`}
+            onPress={() => callPhone(chauffeur.phone!)}
+          />
         ) : null}
       </View>
-      {chauffeur.phone ? (
-        <Button
-          variant="dark"
-          size="sm"
-          label="Call"
-          accessibilityLabel={`Call ${chauffeur.name}`}
-          onPress={() => callPhone(chauffeur.phone!)}
-        />
-      ) : null}
+      {trip.car ? <CarPhotoRow car={trip.car} onReload={onReload} /> : null}
+      <FacilityChips items={trip.car?.facilities} />
     </View>
   );
 };
@@ -196,7 +257,7 @@ type TripLegCardProps = {
   bookingClosed: boolean;
   timezone: string;
   /** Reload the booking (the trip stopped being live). */
-  onReload: () => void;
+  onReload: () => Promise<void> | void;
   /** Open the chat with the chauffeur of this leg. */
   onOpenChat?: (trip: Trip) => void;
 };
@@ -225,7 +286,9 @@ const TripLegCard = ({
       : null;
   // Cash and pay in car: what to give the chauffeur on this leg, as the API
   // sends it (a round trip may pay each leg, or all on the first one).
+  const paid = status !== 'cancelled' ? trip.paidInCar ?? null : null;
   const payInCar =
+    !paid &&
     !bookingClosed &&
     status !== 'cancelled' &&
     typeof trip.payInCar === 'number'
@@ -269,7 +332,9 @@ const TripLegCard = ({
         </View>
       ) : null}
 
-      {!bookingClosed && trip.chauffeur ? <ChauffeurCard trip={trip} /> : null}
+      {!bookingClosed && trip.chauffeur ? (
+        <ChauffeurCard trip={trip} onReload={onReload} />
+      ) : null}
 
       {onOpenChat ? (
         <ChatButton trip={trip} onPress={() => onOpenChat(trip)} />
@@ -287,6 +352,17 @@ const TripLegCard = ({
         <Text style={styles.value}>Flight {trip.flight.number}</Text>
       ) : null}
 
+      {paid ? (
+        <View style={[styles.payInCar, styles.paidInCar]}>
+          <Text style={[styles.payInCarText, styles.paidInCarText]}>
+            Paid ✓ {formatMoney(paid.amount)}
+            {paid.methods.length
+              ? ` · ${paid.methods.map(m => PAID_METHOD_TEXT[m]).join(' + ')}`
+              : ''}
+          </Text>
+        </View>
+      ) : null}
+
       {payInCar !== null ? (
         <View style={styles.payInCar}>
           <Text style={styles.payInCarText}>
@@ -298,6 +374,34 @@ const TripLegCard = ({
       ) : null}
 
       <Charges trip={trip} />
+    </View>
+  );
+};
+
+const PAY_CHAUFFEUR_TEXT: Partial<Record<PayChauffeur['state'], string>> = {
+  paid_online: 'Paid ✓  Nothing to pay the chauffeur',
+  card_pending: 'Paying by card. Nothing to pay the chauffeur',
+  company_account: 'Billed to your company. Nothing to pay the chauffeur',
+};
+
+/** Card and company trips: nothing to pay in the car (booking.payChauffeur). */
+export const PayChauffeurCard = ({
+  payChauffeur,
+}: {
+  payChauffeur?: PayChauffeur | null;
+}) => {
+  const text = payChauffeur ? PAY_CHAUFFEUR_TEXT[payChauffeur.state] : null;
+  if (!payChauffeur || !text) {
+    return null;
+  }
+  return (
+    <View style={styles.nothingToPay} accessible>
+      <Text style={styles.nothingToPayText}>{text}</Text>
+      {payChauffeur.extrasInCar ? (
+        <Text style={styles.nothingToPayHint}>
+          Waiting time, tolls and parking are paid to the chauffeur in cash.
+        </Text>
+      ) : null}
     </View>
   );
 };
@@ -353,6 +457,8 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   payInCarText: { fontSize: 14.5, fontWeight: '700', color: COLORS.ink },
+  paidInCar: { backgroundColor: COLORS.card, borderColor: COLORS.success },
+  paidInCarText: { color: COLORS.success },
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -370,16 +476,35 @@ const styles = StyleSheet.create({
   statusDotDone: { backgroundColor: COLORS.placeholder },
   status: { fontSize: 16, fontWeight: '700', color: COLORS.ink },
   mapSpace: { marginBottom: 14 },
+  nothingToPay: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.success,
+    backgroundColor: '#E7F6EC',
+    padding: 16,
+    gap: 4,
+  },
+  nothingToPayText: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+    color: COLORS.success,
+  },
+  nothingToPayHint: { fontSize: 13.5, lineHeight: 19, color: COLORS.text },
+  chauffeurRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   chauffeur: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 12,
     padding: 12,
     borderRadius: 16,
     backgroundColor: COLORS.fill,
     marginBottom: 14,
   },
-  avatar: { width: 52, height: 52, borderRadius: 26 },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.line,
+  },
   avatarEmpty: {
     backgroundColor: COLORS.brand,
     alignItems: 'center',

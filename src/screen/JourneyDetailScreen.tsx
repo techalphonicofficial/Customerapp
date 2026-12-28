@@ -31,6 +31,7 @@ import TripChatScreen from './TripChatScreen';
 import TripLegCard, {
   currentLeg,
   isLegFinished,
+  PayChauffeurCard,
   PickupCodeCard,
 } from './TripLegCard';
 import {
@@ -533,6 +534,9 @@ const JourneyDetailScreen = ({
     : null;
   const bookingClosed =
     trip?.status === 'cancelled' || trip?.status === 'declined';
+  const payChauffeur = !bookingClosed ? trip?.payChauffeur ?? null : null;
+  // Still to pay or add a card: that button comes first.
+  const cardActionOpen = Boolean(trip?.payment?.action);
   // The code of the leg being driven (a round trip has one per leg).
   const leg = trip ? currentLeg(trip.trips) : null;
   const pickupCode = !bookingClosed ? leg?.pickupCode ?? null : null;
@@ -625,6 +629,10 @@ const JourneyDetailScreen = ({
               </React.Fragment>
             ))}
 
+            {!cardActionOpen ? (
+              <PayChauffeurCard payChauffeur={payChauffeur} />
+            ) : null}
+
             <View style={styles.card}>
               {trip.vehicle.photoUrl ? (
                 <Image
@@ -711,6 +719,10 @@ const JourneyDetailScreen = ({
               onBookingChange={setTrip}
               onReload={load}
             />
+
+            {cardActionOpen ? (
+              <PayChauffeurCard payChauffeur={payChauffeur} />
+            ) : null}
 
             <RefundStatusCard
               payment={trip.payment}

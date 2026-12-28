@@ -1,16 +1,22 @@
 // Building blocks shared by the Profile pages, in the look of ui.tsx.
-import React, { ReactNode } from 'react';
+import React, { ComponentRef, ReactNode, useEffect, useRef } from 'react';
 import {
+  Keyboard,
+  Platform,
   RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, MAX_CONTENT_WIDTH, PageHeader } from '../ui';
+import { COLORS, MAX_CONTENT_WIDTH, PageHeader, useKeyboardSpace } from '../ui';
+
+/** Room kept between the typed-in field and the top of the keyboard. */
+const KEYBOARD_GAP = 24;
 
 /** Header + scrolling body; pull to refresh when `onRefresh` is given. */
 export const ProfilePage = ({
@@ -33,14 +39,55 @@ export const ProfilePage = ({
   bottomSpace?: number;
 }) => {
   const insets = useSafeAreaInsets();
+  // The app draws edge-to-edge, so Android does not make room for the
+  // keyboard: keep that room under the content and scroll the field above it.
+  const keyboard = useKeyboardSpace();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollY = useRef(0);
+
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const reveal = (keyboardTop: number) => {
+      const input = TextInput.State.currentlyFocusedInput();
+      if (!input || !scrollRef.current) {
+        return;
+      }
+      input.measureInWindow((_x, y, _width, height) => {
+        const hidden = y + height + KEYBOARD_GAP - keyboardTop;
+        if (hidden > 0) {
+          scrollRef.current?.scrollTo({
+            y: scrollY.current + hidden,
+            animated: true,
+          });
+        }
+      });
+    };
+    const show = Keyboard.addListener(
+      ios ? 'keyboardWillShow' : 'keyboardDidShow',
+      event => {
+        const top = event.endCoordinates.screenY;
+        // Wait one frame: the room under the content is added first.
+        setTimeout(() => reveal(top), ios ? 250 : 50);
+      },
+    );
+    return () => show.remove();
+  }, []);
+
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" />
       <PageHeader title={title} eyebrow={eyebrow} onBack={onBack} />
       <ScrollView
+        ref={scrollRef}
+        onScroll={event => {
+          scrollY.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: Math.max(insets.bottom, 20) + bottomSpace },
+          {
+            paddingBottom: Math.max(insets.bottom, 20) + bottomSpace + keyboard,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}

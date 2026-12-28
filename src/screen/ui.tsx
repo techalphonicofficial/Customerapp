@@ -391,11 +391,14 @@ export const PageHeader = ({
   title,
   eyebrow,
   onBack,
+  action,
 }: {
   title: string;
   eyebrow?: string;
   /** Without it (a tab screen) there is no back button. */
   onBack?: () => void;
+  /** Sits on the right, in place of the empty spacer. */
+  action?: ReactNode;
 }) => {
   return (
     <SoftHeader style={styles.header}>
@@ -422,7 +425,7 @@ export const PageHeader = ({
           {title}
         </Text>
       </View>
-      <View style={styles.headerSpacer} />
+      {action ?? <View style={styles.headerSpacer} />}
     </SoftHeader>
   );
 };

@@ -15,6 +15,11 @@ import {
   getErrorDetails,
   getRateLimitMessage,
 } from '../api/apiClient';
+import {
+  getGoogleIdToken,
+  logGoogle,
+  logGoogleError,
+} from '../auth/googleSignIn';
 import { zustandMmkvStorage } from '../storage';
 import { useAppConfigStore } from './useAppConfigStore';
 import { useSignInRequestStore } from './useSignInRequestStore';
@@ -108,6 +113,7 @@ type AuthStoreState = {
   isAuthenticated: boolean;
   isSendingOtp: boolean;
   isVerifyingOtp: boolean;
+  isGoogleSigningIn: boolean;
   isLoggingOut: boolean;
   error: string | null;
   errorCode: string | null;
@@ -125,6 +131,8 @@ type AuthStoreState = {
   ) => Promise<SendOtpResponse | null>;
   /** True when the code was right. */
   verifyOtp: (code: string) => Promise<boolean>;
+  /** Google account picker, then POST /v1/customer/auth/google. */
+  signInWithGoogle: () => Promise<boolean>;
   updateProfile: (profile: {
     name?: string;
     email?: string;
@@ -307,6 +315,7 @@ export const useAuthStore = create<AuthStoreState>()(
         isAuthenticated: false,
         isSendingOtp: false,
         isVerifyingOtp: false,
+        isGoogleSigningIn: false,
         isLoggingOut: false,
         isSavingProfile: false,
         error: null,
@@ -403,6 +412,66 @@ export const useAuthStore = create<AuthStoreState>()(
               ...toErrorState(err, 'Verification failed. Please try again.'),
             });
             return false;
+          }
+        },
+
+        signInWithGoogle: async () => {
+          if (get().isGoogleSigningIn) {
+            return false;
+          }
+          set({
+            isGoogleSigningIn: true,
+            error: null,
+            errorCode: null,
+            errorDetails: null,
+          });
+          try {
+            const google = await getGoogleIdToken();
+            if (google.type !== 'success') {
+              if (google.type === 'error') {
+                set({ error: google.message });
+              }
+              return false;
+            }
+            logGoogle('5. sending to backend', ENDPOINTS.AUTH.GOOGLE);
+            const response = await apiClient.post<VerifyOtpResponse>(
+              ENDPOINTS.AUTH.GOOGLE,
+              { idToken: google.idToken, device: getDeviceInfo() },
+              { token: null },
+            );
+            applySession(response);
+            logGoogle('6. signed in', {
+              isNewAccount: response.isNewAccount,
+              nextStep: response.nextStep,
+            });
+            return true;
+          } catch (err: unknown) {
+            logGoogleError(
+              'FAILED at backend',
+              err instanceof ApiError
+                ? {
+                    status: err.status,
+                    code: err.code,
+                    message: err.message,
+                    details: getErrorDetails(err),
+                  }
+                : String(err),
+            );
+            const state = toErrorState(
+              err,
+              'Google sign-in failed. Please try again.',
+            );
+            if (state.errorCode === 'provider_not_configured') {
+              state.error =
+                'Google sign-in is not set up on the server yet. Please use your phone or email.';
+            }
+            set(state);
+            if (state.errorCode === 'method_disabled') {
+              useAppConfigStore.getState().fetchAppConfig();
+            }
+            return false;
+          } finally {
+            set({ isGoogleSigningIn: false });
           }
         },
 

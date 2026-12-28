@@ -50,6 +50,8 @@ export type {
   BookingStatus,
   PaymentSheetData,
   PaymentStatus,
+  PayChauffeur,
+  TripCarPhoto,
   SavedCard,
   TimelineEvent,
   LiveAccess,

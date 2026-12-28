@@ -62,3 +62,15 @@ jest.mock('react-native-video', () => {
     default: props => React.createElement(View, props),
   };
 });
+
+/* Google sign-in is a native module. */
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: {
+    configure: jest.fn(),
+    hasPlayServices: jest.fn(async () => true),
+    signIn: jest.fn(async () => ({ type: 'cancelled', data: null })),
+    signOut: jest.fn(async () => null),
+  },
+  isErrorWithCode: () => false,
+  statusCodes: {},
+}));

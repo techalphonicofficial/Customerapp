@@ -77,6 +77,7 @@ const StepVehicle = ({
     return (
       <EnterView fromY={24} delay={Math.min(index, 4) * 60}>
         <VehicleCard
+          showFacilities
           vehicle={option.vehicle}
           selected={selectedOption?.vehicle.id === option.vehicle.id}
           disabled={!selectable}

@@ -19,6 +19,8 @@ export type Vehicle = {
   passengers: number;
   suitcases: number;
   carryOns: number;
+  /** What it has inside ("WiFi" …), in the order to show. Can be empty. */
+  facilities?: string[];
   /** Only filled by GET vehicles; quotes and bookings leave it out. */
   media?: VehicleMedia[];
 };

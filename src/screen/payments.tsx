@@ -276,6 +276,7 @@ const TIMELINE_LABELS: Record<string, string> = {
   declined: 'Declined',
   cancelled: 'Cancelled',
   return_cancelled: 'Return trip cancelled',
+  paid_in_car: 'Paid in the car',
   change_requested: 'Change requested',
   change_applied: 'Change made',
   change_declined: 'Change declined',
@@ -453,9 +454,13 @@ export const PaymentCard = ({
         <Text style={styles.meta}>{companyReferenceText(booking)}</Text>
       ) : null}
       {payment.method === 'invoice' ? (
-        <Text style={styles.meta}>
-          Billed to your company. Nothing to pay in the app or in the car.
-        </Text>
+        // The green "Nothing to pay the chauffeur" card says it (and knows
+        // about extras paid in cash).
+        booking.payChauffeur ? null : (
+          <Text style={styles.meta}>
+            Billed to your company. Nothing to pay in the app or in the car.
+          </Text>
+        )
       ) : payment.method === 'in_car' && inCarText ? (
         <Text style={styles.meta}>{inCarText}</Text>
       ) : null}

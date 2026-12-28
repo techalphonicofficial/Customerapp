@@ -234,6 +234,13 @@ export type TripChauffeur = {
   rating: number | null;
 };
 
+/** One picture of the car. The links stop working after one to two days. */
+export type TripCarPhoto = {
+  kind: 'exterior' | 'interior' | 'sample';
+  url: string;
+  thumbUrl: string;
+};
+
 /** The real car that comes. */
 export type TripCar = {
   make: string;
@@ -241,6 +248,22 @@ export type TripCar = {
   colour: string;
   plate: string;
   year: number;
+  /** What this car has inside, as the office wrote it. Can be empty. */
+  facilities?: string[];
+  /** sample = pictures of this kind of vehicle · none = no row. */
+  photosOf?: 'this_car' | 'sample' | 'none';
+  /** Outside first, then inside. Never save these links. */
+  photos?: TripCarPhoto[];
+};
+
+/**
+ * Card and company invoice trips: nothing to pay the chauffeur. null = show
+ * nothing here (cash and pay in car use trips[].payInCar).
+ */
+export type PayChauffeur = {
+  state: 'paid_online' | 'card_pending' | 'company_account' | 'pay_in_car';
+  /** true: waiting time, tolls and parking are paid in cash. */
+  extrasInCar: boolean;
 };
 
 /** Added after the trip (cents). */
@@ -293,6 +316,15 @@ export type Trip = {
    * The office decides how a round trip is split: never split it here.
    */
   payInCar?: number | null;
+  /**
+   * The chauffeur marked the money received on this leg: "Paid ✓ $amount".
+   * null = not paid yet (keep showing payInCar).
+   */
+  paidInCar?: {
+    amount: number;
+    methods: ('cash' | 'card_machine' | 'in_car')[];
+    at: string;
+  } | null;
 };
 
 /** open = messages can be sent; open false with messages > 0 = read only. */
@@ -362,6 +394,7 @@ export type Booking = {
   company?: BookingCompany | null;
   /** Older API answers may not have it yet. */
   payment?: BookingPayment | null;
+  payChauffeur?: PayChauffeur | null;
   /** Only in trip details. */
   timeline?: TimelineEvent[];
   price: Price | null;

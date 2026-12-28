@@ -8,6 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { CATEGORY_LABELS, Vehicle } from '../store';
+import { FacilityChips } from './carPhotos';
 import { COLORS, PressScale, Skeleton } from './ui';
 
 const FALLBACK_PHOTO = require('../assest/images/homecar.jpg');
@@ -17,6 +18,8 @@ type VehicleCardProps = {
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
+  /** Chips with what it has inside (choosing a vehicle, Our fleet). */
+  showFacilities?: boolean;
   /** Price, warnings and links below the specs. */
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -27,6 +30,7 @@ const VehicleCard = ({
   onPress,
   selected = false,
   disabled = false,
+  showFacilities = false,
   children,
   style,
 }: VehicleCardProps) => {
@@ -72,6 +76,9 @@ const VehicleCard = ({
           {vehicle.passengers} passengers · {vehicle.suitcases} bags ·{' '}
           {vehicle.carryOns} carry-ons
         </Text>
+        {showFacilities ? (
+          <FacilityChips items={vehicle.facilities} style={styles.facilities} />
+        ) : null}
         {children}
       </View>
     </PressScale>
@@ -136,6 +143,7 @@ const styles = StyleSheet.create({
   body: { padding: 16, paddingTop: 14 },
   name: { fontSize: 18, fontWeight: '700', color: COLORS.ink },
   specs: { fontSize: 13, color: COLORS.muted, marginTop: 4 },
+  facilities: { marginTop: 10 },
   skeletonPhoto: { aspectRatio: 1.5, borderRadius: 0 },
   skeletonTitle: { height: 18, width: '60%' },
   skeletonLine: { height: 13, width: '80%', marginTop: 10 },
