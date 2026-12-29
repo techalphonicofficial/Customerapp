@@ -34,7 +34,8 @@ jest.mock('react-native-maps', () => {
     return React.createElement(View, props, props.children);
   });
   const Marker = props => React.createElement(View, props, props.children);
-  return { __esModule: true, default: MapView, Marker };
+  const Polyline = props => React.createElement(View, props);
+  return { __esModule: true, default: MapView, Marker, Polyline };
 });
 
 /* Notification channels and ringing (notifee). */

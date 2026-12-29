@@ -35,6 +35,7 @@ export const ENDPOINTS = {
     ENQUIRIES: '/v1/customer/company-enquiries',
   },
   BOOKINGS: '/v1/customer/bookings',
+  PLACES: '/v1/customer/places',
   NOTIFICATIONS: '/v1/customer/notifications',
   NOTIFICATIONS_READ: '/v1/customer/notifications/read',
 } as const;

@@ -24,7 +24,7 @@
         android:name="com.google.firebase.messaging.default_notification_color"
         android:resource="@color/notification_color"
         tools:replace="android:resource" />
-      <!-- Live map of the chauffeur's car (react-native-maps). Key: MAPS_API_KEY in android/gradle.properties. -->
+      <!-- Live map of the chauffeur's car (react-native-maps). Key: MAPS_API_KEY in android/local.properties. -->
       <meta-data
         android:name="com.google.android.geo.API_KEY"
         android:value="${MAPS_API_KEY}" />

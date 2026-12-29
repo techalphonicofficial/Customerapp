@@ -327,6 +327,7 @@ const TripLegCard = ({
             status={status}
             pickup={trip.pickup}
             dropoff={trip.dropoff}
+            pickupAt={trip.pickupAt}
             onNotLive={onReload}
           />
         </View>

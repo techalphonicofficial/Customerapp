@@ -7,6 +7,7 @@ import { withMediaUrls } from './useVehiclesStore';
 import type {
   Booking,
   LiveAccess,
+  TripRoute,
   PaymentSheetData,
   TripRating,
   TripTab,
@@ -108,6 +109,11 @@ type TripsStoreState = {
    * Throws ApiError: 503 live_tracking_off (hide the map), 400 not_live.
    */
   requestLive: (id: string) => Promise<LiveAccess>;
+  /** The road of the live ride; with the car position also "8 min away". */
+  loadRoute: (
+    id: string,
+    car: { lat: number; lng: number } | null,
+  ) => Promise<TripRoute>;
   cancelTrip: (id: string, fee: number) => Promise<ActionResult>;
   /**
    * Round trip: cancel only the return (section 11d-2). Send the fee the
@@ -363,6 +369,16 @@ export const useTripsStore = create<TripsStoreState>()(
           const response = await apiClient.post<{ data: LiveAccess }>(
             `${path}/live`,
             undefined,
+            options,
+          );
+          return response.data;
+        },
+
+        loadRoute: async (id, car) => {
+          const { path, options } = pathFor(id);
+          const query = car ? `?lat=${car.lat}&lng=${car.lng}` : '';
+          const response = await apiClient.get<{ data: TripRoute }>(
+            `${path}/route${query}`,
             options,
           );
           return response.data;

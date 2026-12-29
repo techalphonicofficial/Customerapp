@@ -73,6 +73,18 @@ def enableProguardInReleaseBuilds = true
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// Google Maps key: android/local.properties (not in git), or the MAPS_API_KEY
+// environment variable on a build server.
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def mapsApiKey = localProperties.getProperty("MAPS_API_KEY") ?: System.getenv("MAPS_API_KEY") ?: ""
+if (mapsApiKey.isEmpty()) {
+    logger.warn("MAPS_API_KEY is not set in android/local.properties: maps will be blank.")
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -85,8 +97,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
-        // Google Maps key for the live map (android/gradle.properties -> MAPS_API_KEY).
-        manifestPlaceholders += [MAPS_API_KEY: project.findProperty("MAPS_API_KEY") ?: ""]
+        // Google Maps key for the live map (android/local.properties -> MAPS_API_KEY).
+        manifestPlaceholders += [MAPS_API_KEY: mapsApiKey]
     }
     // Builds one small APK per CPU type instead of a single large one.
     splits {

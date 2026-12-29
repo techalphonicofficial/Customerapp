@@ -367,6 +367,17 @@ export type LiveAccess = {
   expiresAt: string;
 };
 
+/** The road of the live ride (GET …/bookings/{id}/route). Paths are encoded polylines. */
+export type TripRoute = {
+  path: string | null;
+  live: {
+    to: 'pickup' | 'dropoff';
+    path: string;
+    km: number;
+    minutes: number;
+  } | null;
+};
+
 /** What the chauffeur app writes to Firebase. `at` is milliseconds. */
 export type LivePosition = {
   lat: number;

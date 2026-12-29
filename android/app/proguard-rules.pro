@@ -8,3 +8,9 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Classes that Android libraries create by name at startup. Their own rules keep the class but
+# not its constructor, and R8 (Android Gradle Plugin 9) then removes the constructor: the release
+# app closed as soon as it was opened ("Failed to create an instance of ... WorkDatabase").
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.InputMerger { <init>(); }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -8,7 +8,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Airport, Place, useAppConfigStore, useBookingStore } from '../store';
+import { apiClient, ApiError, ENDPOINTS } from '../api';
+import {
+  Airport,
+  Place,
+  useAppConfigStore,
+  useAuthStore,
+  useBookingStore,
+} from '../store';
 import {
   COLORS,
   EnterView,
@@ -38,8 +45,7 @@ export const airportToPlace = (airport: Airport): PickedPlace => ({
   isAirport: true,
 });
 
-// The API needs coordinates for every address and has no address search, so
-// until Google Places is connected customers choose from these lists.
+// Shown before typing, and to guests: address search needs a signed-in customer.
 const POPULAR: [string, string, number, number][] = [
   ['Union Station', '65 Front St W, Toronto, ON', 43.6453, -79.3806],
   ['Fairmont Royal York', '100 Front St W, Toronto, ON', 43.646, -79.3817],
@@ -80,6 +86,61 @@ const POPULAR_OPTIONS: PlaceOption[] = POPULAR.map(
     place: { address: `${title}, ${subtitle}`, lat, lng, country: 'CA' },
   }),
 );
+
+type FoundPlace = Place & {
+  kind: 'airport' | 'saved' | 'recent' | 'google';
+  label: string | null;
+};
+
+const MIN_LETTERS = 3;
+/** Wait for a pause in typing: every search costs money. */
+const TYPING_MS = 500;
+
+/** Address search on our API (Google behind it), for signed-in customers. */
+const useAddressSearch = (query: string) => {
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
+  const [found, setFound] = useState<{ q: string; places: FoundPlace[] }>();
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const q = query.trim();
+  const active = isAuthenticated && q.length >= MIN_LETTERS;
+
+  useEffect(() => {
+    setError(null);
+    if (!active) {
+      return;
+    }
+    let current = true;
+    const timer = setTimeout(() => {
+      apiClient
+        .get<{ data: FoundPlace[] }>(
+          `${ENDPOINTS.PLACES}?q=${encodeURIComponent(q)}`,
+        )
+        .then(response => current && setFound({ q, places: response.data }))
+        .catch((err: unknown) => {
+          if (current) {
+            setError(
+              err instanceof ApiError
+                ? err.message
+                : 'Address search is not working right now.',
+            );
+          }
+        });
+    }, TYPING_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [active, q, attempt]);
+
+  return {
+    active,
+    places: active && found ? found.places : [],
+    searching: active && !error && found?.q !== q,
+    error,
+    retry: () => setAttempt(value => value + 1),
+  };
+};
 
 type PlaceSearchScreenProps = {
   title: string;
@@ -128,6 +189,28 @@ const PlaceSearchScreen = ({
     { title: 'POPULAR PLACES', options: POPULAR_OPTIONS },
   ];
 
+  const search = useAddressSearch(query);
+  const known = new Set([
+    ...savedAddresses.map(item => item.address),
+    ...airports.map(a => a.name),
+  ]);
+  const addressOptions: PlaceOption[] = search.places
+    .filter(place => !known.has(place.address))
+    .map(place => {
+      const comma = place.address.indexOf(',');
+      return {
+        id: `${place.lat},${place.lng},${place.address}`,
+        title: comma > 0 ? place.address.slice(0, comma) : place.address,
+        subtitle: comma > 0 ? place.address.slice(comma + 1).trim() : '',
+        place: {
+          address: place.address,
+          lat: place.lat,
+          lng: place.lng,
+          country: place.country,
+        },
+      };
+    });
+
   const needle = query.trim().toLowerCase();
   const visibleSections = sections
     .map(section => ({
@@ -146,7 +229,7 @@ const PlaceSearchScreen = ({
           style={styles.input}
           value={query}
           onChangeText={setQuery}
-          placeholder="Search airport, hotel or landmark"
+          placeholder="Search address, airport or hotel"
           placeholderTextColor={COLORS.placeholder}
           autoCorrect={false}
           accessibilityLabel="Search for a place"
@@ -212,7 +295,44 @@ const PlaceSearchScreen = ({
             </View>
           </EnterView>
         ))}
-        {visibleSections.length === 0 ? (
+        {addressOptions.length > 0 ? (
+          <View>
+            <Text style={styles.sectionTitle}>ADDRESSES</Text>
+            <View style={styles.card}>
+              {addressOptions.map((option, index) => (
+                <TouchableOpacity
+                  key={option.id}
+                  style={[styles.row, index > 0 && styles.rowBorder]}
+                  onPress={() => onSelect(option.place)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.pin}>
+                    <View style={styles.pinDot} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={styles.rowTitle}>{option.title}</Text>
+                    {option.subtitle ? (
+                      <Text style={styles.rowSubtitle}>{option.subtitle}</Text>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {search.error ? (
+          <View style={styles.airportsError}>
+            <ErrorCard message={search.error} onAction={search.retry} />
+          </View>
+        ) : null}
+        {search.searching && addressOptions.length === 0 ? (
+          <Text style={styles.searching}>Searching addresses…</Text>
+        ) : null}
+        {visibleSections.length === 0 &&
+        addressOptions.length === 0 &&
+        !search.searching &&
+        !search.error ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>No matching place</Text>
             <Text style={styles.emptyText}>
@@ -303,6 +423,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   rowSubtitle: { fontSize: 12.5, color: COLORS.muted },
+  searching: { marginTop: 18, marginLeft: 4, color: COLORS.muted },
   empty: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 24 },
   emptyTitle: {
     fontSize: 17,
