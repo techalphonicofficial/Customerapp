@@ -79,7 +79,7 @@ const LiveTripMap = ({
 
   const loadRoute = useTripsStore(store => store.loadRoute);
   const step = `${bookingId}:${status}`;
-  const { ride, toTarget, live } = useTripRoute(
+  const { ride, toTarget, live, stop } = useTripRoute(
     point => loadRoute(bookingId, point),
     step,
     position,
@@ -90,10 +90,17 @@ const LiveTripMap = ({
     return null;
   }
 
-  // Before pickup: car + pickup. During the ride: car + drop-off.
+  // Before pickup: car + pickup. During the ride: car + next stop or drop-off.
   const onBoard = status === 'on_board';
   const pin: MapPin =
-    onBoard && dropoff
+    onBoard && stop
+      ? {
+          key: 'stop',
+          label: `Stop ${stop.number}`,
+          kind: 'stop',
+          place: stop.place,
+        }
+      : onBoard && dropoff
       ? { key: 'dropoff', label: 'Drop-off', kind: 'dropoff', place: dropoff }
       : { key: 'pickup', label: 'Pickup', kind: 'pickup', place: pickup };
 
@@ -122,7 +129,11 @@ const LiveTripMap = ({
       return {
         title: `Arriving in ${minutesText(live.minutes)}`,
         text: `${distanceText(live.km)} ${
-          live.to === 'pickup' ? 'away' : 'to go'
+          live.to === 'pickup'
+            ? 'away'
+            : stop
+            ? `to stop ${stop.number}`
+            : 'to go'
         } · by ${clockIn(live.minutes)}`,
         badge:
           live.to === 'pickup' && isOnTime(live.minutes, pickupAt)

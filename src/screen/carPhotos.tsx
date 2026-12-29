@@ -1,6 +1,6 @@
 /**
  * Pictures of who and what is coming (see /docs/customer, 11h): the full
- * screen viewer, the row of car photos and the facilities chips.
+ * screen viewer, the photo of the car and the facilities chips.
  * Car photo links stop working after one to two days: they are always taken
  * from the trip on screen and never saved.
  */
@@ -13,7 +13,6 @@ import {
   Modal,
   PanResponder,
   PanResponderGestureState,
-  ScrollView,
   StyleProp,
   StyleSheet,
   Text,
@@ -346,7 +345,7 @@ export const PhotoViewer = ({
   </Modal>
 );
 
-// ---- The row of car photos ----
+// ---- The photo of the car ----
 
 const PHOTO_LABELS: Record<string, string> = {
   exterior: 'Outside',
@@ -362,8 +361,8 @@ const isGone = async (url: string) => {
   }
 };
 
-/** Small pictures of the car, in the order of the API; tap → full screen. */
-export const CarPhotoRow = ({
+/** One picture of the car (outside first); tap → all of them, full screen. */
+export const CarPhoto = ({
   car,
   onReload,
 }: {
@@ -391,9 +390,12 @@ export const CarPhotoRow = ({
     return null;
   }
 
+  const first = photos.find(photo => !broken[photo.url]) ?? photos[0];
+  const failed = broken[first.url] === 'failed';
+
   const handleError = async (photo: ViewerPhoto) => {
     setBroken(current => ({ ...current, [photo.url]: 'failed' }));
-    if (!(await isGone(photo.thumbUrl ?? photo.url))) {
+    if (!(await isGone(photo.url))) {
       return;
     }
     // Another car, or an old link: one reload, then the picture is hidden.
@@ -411,42 +413,26 @@ export const CarPhotoRow = ({
           Sample photos. Your car may look different.
         </Text>
       ) : null}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.rowContent}
+      <TouchableOpacity
+        style={styles.photo}
+        onPress={() => setOpenAt(photos.indexOf(first))}
+        disabled={failed}
+        activeOpacity={0.85}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={isSample ? 'Sample photo' : 'Photo of the car'}
       >
-        {photos.map((photo, index) => {
-          const failed = broken[photo.url] === 'failed';
-          return (
-            <TouchableOpacity
-              key={photo.url}
-              style={styles.thumb}
-              onPress={() => setOpenAt(index)}
-              disabled={failed}
-              activeOpacity={0.85}
-              accessibilityRole="imagebutton"
-              accessibilityLabel={
-                photo.label
-                  ? `Photo of the car, ${photo.label}`
-                  : 'Sample photo'
-              }
-            >
-              {failed ? null : (
-                <Image
-                  source={{ uri: photo.thumbUrl ?? photo.url }}
-                  style={styles.thumbImage}
-                  resizeMode="cover"
-                  onError={() => handleError(photo)}
-                />
-              )}
-              {photo.label ? (
-                <Text style={styles.thumbLabel}>{photo.label}</Text>
-              ) : null}
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+        {failed ? null : (
+          <Image
+            source={{ uri: first.url }}
+            style={styles.photoImage}
+            resizeMode="cover"
+            onError={() => handleError(first)}
+          />
+        )}
+        {photos.length > 1 && !failed ? (
+          <Text style={styles.photoCount}>1 / {photos.length}</Text>
+        ) : null}
+      </TouchableOpacity>
       <PhotoViewer
         photos={photos}
         startIndex={openAt}
@@ -486,26 +472,25 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   row: { gap: 8 },
-  rowContent: { gap: 8 },
   sample: { fontSize: 12.5, lineHeight: 17, color: COLORS.muted },
-  thumb: {
-    width: 118,
-    height: 82,
-    borderRadius: 12,
+  photo: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    borderRadius: 14,
     overflow: 'hidden',
     // Grey until the picture is there.
     backgroundColor: COLORS.line,
   },
-  thumbImage: { width: '100%', height: '100%' },
-  thumbLabel: {
+  photoImage: { width: '100%', height: '100%' },
+  photoCount: {
     position: 'absolute',
-    left: 6,
-    bottom: 6,
+    right: 8,
+    bottom: 8,
     borderRadius: 7,
     overflow: 'hidden',
     paddingHorizontal: 7,
     paddingVertical: 2,
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '700',
     color: '#FFFFFF',
     backgroundColor: 'rgba(0, 0, 0, 0.55)',

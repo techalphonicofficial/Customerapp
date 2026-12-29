@@ -1,9 +1,10 @@
 /**
  * The light, quiet trip map of both apps (same file in both): what happens now
  * on top (time, distance), under it one road, the places that matter now and
- * the car, which drives on the road and points along it.
+ * the car, which drives on the road and points along it. While it drives, the
+ * car stays in the middle; a finger moves the map, "Re-center" goes back.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import {
   PixelRatio,
   Platform,
@@ -13,8 +14,8 @@ import {
   View,
 } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
-import { placeOnRoad, Point, Road, roadBetween } from '../live/geo';
-import MovingCar, { RoadLine } from './CarMarker';
+import { placeOnRoad, Point, Road, roadBetween, turnAngle } from '../live/geo';
+import MovingCar, { CarPosition, FRAME_MS, Pose, RoadLine } from './CarMarker';
 import { COLORS } from './ui';
 
 export type MapPin = {
@@ -29,6 +30,14 @@ export type MapInfo = {
   text?: string;
   /** Small label on the right. */
   badge?: { text: string; tone: 'good' | 'warn' };
+};
+
+export type MapTurn = {
+  /** Google's word, e.g. TURN_LEFT. */
+  type: string;
+  /** "200 m" */
+  distance: string;
+  text: string;
 };
 
 const PIN_COLOR = {
@@ -81,7 +90,12 @@ const LIGHT_MAP = [
   },
 ];
 
-/** While the car drives, the map shows car and target again this often. */
+/** Close enough to read the streets around the car. */
+const CAR_ZOOM =
+  Platform.OS === 'android' ? { zoom: 16.5 } : { altitude: 1400 };
+/** Coming to the car takes this long; after that the map moves with it. */
+const COME_MS = 600;
+/** While the whole road is shown, it is fitted again this often. */
 const FOLLOW_MS = 15000;
 /** Room around what is shown. Android counts in real pixels here. */
 const SCALE = Platform.OS === 'android' ? PixelRatio.get() : 1;
@@ -159,21 +173,32 @@ const TripMap = ({
   drivesRoad,
   info,
   carTitle,
+  headingUp = false,
+  turn,
+  speed,
+  footer,
 }: {
   /** Changes with the trip and its status: the map then shows everything again. */
   step: string;
   /** Only the places that matter now. */
   pins: MapPin[];
   road: Road;
-  car: (Point & { heading?: number; speed?: number }) | null;
+  car: CarPosition | null;
   /** The road is the one the car drives now: it stays on it, no line behind it. */
   drivesRoad: boolean;
   info: MapInfo | null;
   carTitle?: string;
+  /** The map turns with the car: ahead is up (Android). */
+  headingUp?: boolean;
+  turn?: MapTurn | null;
+  /** km/h; undefined = not shown. */
+  speed?: number;
+  footer?: ReactNode;
 }) => {
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
-  const [moved, setMoved] = useState(false);
+  /** free = a finger moved the map. */
+  const [view, setView] = useState<'car' | 'all' | 'free'>('car');
   const fittedAt = useRef(0);
   const pins = allPins.filter(pin => hasPosition(pin.place));
   const pinsKey = pins
@@ -181,14 +206,17 @@ const TripMap = ({
     .join('|');
   const hasRoad = road.points.length > 1;
   const hasCar = car !== null;
+  const canFollow = hasCar && drivesRoad;
+  const shows = view === 'car' && !canFollow ? 'all' : view;
+  const follows = ready && shows === 'car';
 
   // A new step shows everything again, even after a finger moved the map.
   useEffect(() => {
-    setMoved(false);
+    setView('car');
   }, [step]);
   useEffect(() => {
     fittedAt.current = 0;
-  }, [step, pinsKey, hasRoad, hasCar, moved, ready]);
+  }, [step, pinsKey, hasRoad, hasCar, shows, ready]);
 
   const showAll = useRef(() => {});
   showAll.current = () => {
@@ -209,12 +237,58 @@ const TripMap = ({
     }
   };
   useEffect(() => {
-    if (!ready || moved || Date.now() - fittedAt.current < FOLLOW_MS) {
+    if (
+      !ready ||
+      shows !== 'all' ||
+      Date.now() - fittedAt.current < FOLLOW_MS
+    ) {
       return;
     }
     fittedAt.current = Date.now();
     showAll.current();
-  }, [ready, moved, step, pinsKey, hasRoad, car]);
+  }, [ready, shows, step, pinsKey, hasRoad, car]);
+
+  // The car stays in the middle: the map makes every step the car makes.
+  const pose = useRef<Pose | null>(null);
+  const waitUntil = useRef(0);
+  const touching = useRef(false);
+  const centre = useRef((_ms: number, _zoom?: boolean) => {});
+  centre.current = (ms, zoom = false) => {
+    const at = pose.current ?? car;
+    if (!at) {
+      return;
+    }
+    mapRef.current?.animateCamera(
+      {
+        center: toLatLng(at),
+        // Apple Maps does not turn the car with the map: north stays up there.
+        heading: headingUp && Platform.OS === 'android' ? at.heading ?? 0 : 0,
+        pitch: 0,
+        // Only when coming to the car: fingers may choose another zoom.
+        ...(zoom ? CAR_ZOOM : {}),
+      },
+      { duration: ms },
+    );
+  };
+  useEffect(() => {
+    if (!follows) {
+      return;
+    }
+    waitUntil.current = Date.now() + COME_MS;
+    centre.current(COME_MS, true);
+    // The car may have stopped while the map was coming.
+    const timer = setTimeout(() => centre.current(200), COME_MS + 50);
+    return () => clearTimeout(timer);
+  }, [follows, step]);
+  const handleMove = (next: Pose) => {
+    pose.current = next;
+    if (follows && !touching.current && Date.now() >= waitUntil.current) {
+      centre.current(FRAME_MS);
+    }
+  };
+  const handleTouchEnd = () => {
+    touching.current = false;
+  };
 
   if (pins.length === 0) {
     return null;
@@ -246,7 +320,33 @@ const TripMap = ({
           ) : null}
         </View>
       ) : null}
-      <View style={styles.mapSpace}>
+      {turn ? (
+        <View style={styles.turn} accessible accessibilityLiveRegion="polite">
+          <Text
+            style={[
+              styles.turnArrow,
+              { transform: [{ rotate: `${turnAngle(turn.type)}deg` }] },
+            ]}
+            allowFontScaling={false}
+          >
+            ↑
+          </Text>
+          <View style={styles.flex}>
+            <Text style={styles.turnDistance}>{turn.distance}</Text>
+            <Text style={styles.turnText} numberOfLines={2}>
+              {turn.text}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      <View
+        style={styles.mapSpace}
+        onTouchStart={() => {
+          touching.current = true;
+        }}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+      >
         <MapView
           ref={mapRef}
           style={StyleSheet.absoluteFill}
@@ -257,7 +357,7 @@ const TripMap = ({
           initialRegion={regionOf(pins.map(pin => pin.place))}
           maxZoomLevel={18}
           onMapReady={() => setReady(true)}
-          onPanDrag={() => setMoved(true)}
+          onPanDrag={() => setView('free')}
           showsUserLocation={false}
           showsMyLocationButton={false}
           showsCompass={false}
@@ -280,26 +380,62 @@ const TripMap = ({
               position={car}
               road={drivesRoad && hasRoad ? road : null}
               title={carTitle}
+              onMove={handleMove}
             />
           ) : null}
         </MapView>
-        {moved ? (
-          <Pressable
-            style={({ pressed }) => [
-              styles.recenter,
-              pressed && styles.recenterPressed,
-            ]}
-            onPress={() => setMoved(false)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Show the whole route again"
+        {speed !== undefined ? (
+          <View
+            style={styles.speed}
+            accessible
+            accessibilityLabel={`Speed ${speed} kilometres per hour`}
           >
-            <View style={styles.target}>
-              <View style={styles.targetDot} />
-            </View>
-          </Pressable>
+            <Text style={styles.speedNumber} allowFontScaling={false}>
+              {speed}
+            </Text>
+            <Text style={styles.speedUnit} allowFontScaling={false}>
+              km/h
+            </Text>
+          </View>
         ) : null}
+        <View style={styles.controls} pointerEvents="box-none">
+          {canFollow && shows !== 'all' ? (
+            <Pressable
+              style={({ pressed }) => [
+                styles.control,
+                pressed && styles.controlPressed,
+              ]}
+              onPress={() => setView('all')}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Show the whole route"
+            >
+              <Text style={styles.controlText}>Full route</Text>
+            </Pressable>
+          ) : null}
+          {shows === 'free' || (canFollow && shows === 'all') ? (
+            <Pressable
+              style={({ pressed }) => [
+                styles.control,
+                styles.recenter,
+                pressed && styles.recenterPressed,
+              ]}
+              onPress={() => setView('car')}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Re-center the map"
+            >
+              <View style={styles.target}>
+                <View style={styles.targetDot} />
+              </View>
+              <Text style={[styles.controlText, styles.recenterText]}>
+                Re-center
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
+      {footer}
     </View>
   );
 };
@@ -349,13 +485,32 @@ const styles = StyleSheet.create({
     borderWidth: 4.5,
     backgroundColor: '#FFFFFF',
   },
-  recenter: {
+  turn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#2563EB',
+  },
+  turnArrow: {
+    width: 40,
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '800',
+    textAlign: 'center',
+    color: '#FFFFFF',
+  },
+  turnDistance: { fontSize: 19, fontWeight: '800', color: '#FFFFFF' },
+  turnText: { fontSize: 14, lineHeight: 19, color: '#FFFFFF' },
+  // Above Google's logo, which has to stay visible.
+  speed: {
     position: 'absolute',
-    right: 12,
-    bottom: 12,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    left: 12,
+    bottom: 34,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
@@ -367,21 +522,55 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },
   },
-  recenterPressed: { backgroundColor: '#F1F3F5' },
+  speedNumber: {
+    fontSize: 20,
+    lineHeight: 23,
+    fontWeight: '800',
+    color: COLORS.ink,
+  },
+  speedUnit: { fontSize: 10.5, fontWeight: '600', color: COLORS.muted },
+  controls: {
+    position: 'absolute',
+    right: 12,
+    bottom: 12,
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  control: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E3E6EA',
+    elevation: 3,
+    shadowColor: '#000000',
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  controlPressed: { backgroundColor: '#F1F3F5' },
+  controlText: { fontSize: 13.5, fontWeight: '700', color: COLORS.ink },
+  recenter: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+  recenterPressed: { backgroundColor: '#1D4FD7' },
+  recenterText: { color: '#FFFFFF' },
   target: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2.5,
-    borderColor: COLORS.ink,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   targetDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.ink,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#FFFFFF',
   },
 });
 

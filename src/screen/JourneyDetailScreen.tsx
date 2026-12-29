@@ -534,6 +534,16 @@ const JourneyDetailScreen = ({
     : null;
   const bookingClosed =
     trip?.status === 'cancelled' || trip?.status === 'declined';
+  // The car that comes is shown on the ride's card, with its type and photo.
+  const cars = bookingClosed
+    ? []
+    : (trip?.trips ?? []).flatMap(item =>
+        item.chauffeur && item.car ? [item.car] : [],
+      );
+  const carShown = cars.length > 0;
+  const carHasPhoto = cars.some(
+    car => car.photosOf !== 'none' && Boolean(car.photos?.length),
+  );
   const payChauffeur = !bookingClosed ? trip?.payChauffeur ?? null : null;
   // Still to pay or add a card: that button comes first.
   const cardActionOpen = Boolean(trip?.payment?.action);
@@ -615,6 +625,7 @@ const JourneyDetailScreen = ({
                 <TripLegCard
                   bookingId={trip.id}
                   trip={item}
+                  vehicleName={trip.vehicle.name}
                   showDate={trip.trips.length > 1}
                   bookingClosed={bookingClosed}
                   timezone={timezone}
@@ -634,14 +645,17 @@ const JourneyDetailScreen = ({
             ) : null}
 
             <View style={styles.card}>
-              {trip.vehicle.photoUrl ? (
+              {/* One picture only: the car that comes, once it is known. */}
+              {trip.vehicle.photoUrl && !carHasPhoto ? (
                 <Image
                   source={{ uri: trip.vehicle.photoUrl }}
                   style={styles.photo}
                   resizeMode="cover"
                 />
               ) : null}
-              <Text style={styles.vehicle}>{trip.vehicle.name}</Text>
+              {carShown ? null : (
+                <Text style={styles.vehicle}>{trip.vehicle.name}</Text>
+              )}
               <Text style={styles.meta}>
                 {trip.passengers} passengers · {trip.suitcases} suitcases ·{' '}
                 {trip.carryOns} carry-ons

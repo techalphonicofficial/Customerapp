@@ -6,10 +6,12 @@ import React, { useState } from 'react';
 import {
   Image,
   Linking,
+  StyleProp,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  ViewStyle,
 } from 'react-native';
 import {
   formatDateTime,
@@ -19,7 +21,7 @@ import {
   toLocalTime,
 } from '../api';
 import type { PayChauffeur, Trip, TripStatus } from '../store';
-import { CarPhotoRow, FacilityChips, PhotoViewer } from './carPhotos';
+import { CarPhoto, FacilityChips, PhotoViewer } from './carPhotos';
 import LiveTripMap from './LiveTripMap';
 import { BUTTON_MAX_FONT_SCALE, Button, COLORS } from './ui';
 
@@ -116,12 +118,84 @@ const ChauffeurPhoto = ({
   );
 };
 
-/** Who and what is coming: face, car, photos of the car, what it has. */
+/**
+ * Message and Call side by side. Message: chat.open → write; closed with
+ * messages → "View messages" (read only). No call once this leg is over.
+ */
+const ContactRow = ({
+  trip,
+  onOpenChat,
+  style,
+}: {
+  trip: Trip;
+  onOpenChat?: (trip: Trip) => void;
+  style?: StyleProp<ViewStyle>;
+}) => {
+  const chat = trip.chat;
+  const canChat = Boolean(
+    onOpenChat && chat && (chat.open || chat.messages > 0),
+  );
+  const phone = isLegFinished(trip.status) ? null : trip.chauffeur?.phone;
+  if (!canChat && !phone) {
+    return null;
+  }
+  const unread = chat?.unread ?? 0;
+  const label = chat?.open ? 'Message' : 'View messages';
+  return (
+    <View style={[styles.contactRow, style]}>
+      {canChat ? (
+        <View style={styles.flex}>
+          <Button
+            variant="secondary"
+            fullWidth
+            label={label}
+            onPress={() => onOpenChat?.(trip)}
+            accessibilityLabel={
+              unread > 0 ? `${label}, ${unread} unread` : label
+            }
+            icon={
+              unread > 0 ? (
+                <View style={styles.chatBadge}>
+                  <Text
+                    style={styles.chatBadgeText}
+                    maxFontSizeMultiplier={BUTTON_MAX_FONT_SCALE}
+                  >
+                    {unread > 99 ? '99+' : unread}
+                  </Text>
+                </View>
+              ) : undefined
+            }
+          />
+        </View>
+      ) : null}
+      {phone ? (
+        <View style={styles.flex}>
+          <Button
+            variant="dark"
+            fullWidth
+            label="Call"
+            accessibilityLabel={`Call ${
+              trip.chauffeur?.name ?? 'your chauffeur'
+            }`}
+            onPress={() => callPhone(phone)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+/** Who and what is coming: face, car with its type and photo, message and call. */
 const ChauffeurCard = ({
   trip,
+  vehicleName,
+  onOpenChat,
   onReload,
 }: {
   trip: Trip;
+  /** The booked type of car, e.g. "Luxury SUV". */
+  vehicleName: string;
+  onOpenChat?: (trip: Trip) => void;
   onReload: () => Promise<void> | void;
 }) => {
   const chauffeur = trip.chauffeur;
@@ -142,62 +216,27 @@ const ChauffeurCard = ({
               </Text>
             ) : null}
           </Text>
-          {trip.car ? (
-            <Text style={styles.car} numberOfLines={2}>
-              {carText(trip.car)}
-            </Text>
-          ) : null}
         </View>
-        {/* No call once this leg is over (done, cancelled or no-show). */}
-        {chauffeur.phone && !isLegFinished(trip.status) ? (
-          <Button
-            variant="dark"
-            size="sm"
-            label="Call"
-            accessibilityLabel={`Call ${chauffeur.name}`}
-            onPress={() => callPhone(chauffeur.phone!)}
-          />
-        ) : null}
       </View>
-      {trip.car ? <CarPhotoRow car={trip.car} onReload={onReload} /> : null}
+      <ContactRow trip={trip} onOpenChat={onOpenChat} />
+      {trip.car ? (
+        <View style={styles.carBlock}>
+          <CarPhoto car={trip.car} onReload={onReload} />
+          <View style={styles.carRow}>
+            <View style={styles.flex}>
+              <Text style={styles.name} numberOfLines={2}>
+                {[trip.car.colour, trip.car.make, trip.car.model]
+                  .filter(Boolean)
+                  .join(' ')}
+              </Text>
+              <Text style={styles.car}>{vehicleName}</Text>
+            </View>
+            <Text style={styles.plate}>{trip.car.plate}</Text>
+          </View>
+        </View>
+      ) : null}
       <FacilityChips items={trip.car?.facilities} />
     </View>
-  );
-};
-
-/**
- * chat.open → "Message your chauffeur" with the unread badge;
- * closed with messages → "View messages" (read only); otherwise nothing.
- */
-const ChatButton = ({ trip, onPress }: { trip: Trip; onPress: () => void }) => {
-  const chat = trip.chat;
-  if (!chat || (!chat.open && chat.messages <= 0)) {
-    return null;
-  }
-  const label = chat.open ? 'Message your chauffeur' : 'View messages';
-  return (
-    <Button
-      variant={chat.open ? 'dark' : 'secondary'}
-      fullWidth
-      style={styles.chatButton}
-      label={label}
-      onPress={onPress}
-      accessibilityLabel={
-        chat.unread > 0 ? `${label}, ${chat.unread} unread` : label
-      }
-      icon={
-        chat.unread > 0 ? (
-          <View style={styles.chatBadge}>
-            <Text
-              style={styles.chatBadgeText}
-              maxFontSizeMultiplier={BUTTON_MAX_FONT_SCALE}
-            >
-              {chat.unread > 99 ? '99+' : chat.unread}
-            </Text>
-          </View>
-        ) : undefined
-      }
-    />
   );
 };
 
@@ -251,6 +290,8 @@ const Charges = ({ trip }: { trip: Trip }) => {
 type TripLegCardProps = {
   bookingId: string;
   trip: Trip;
+  /** The booked type of car, shown next to the car that comes. */
+  vehicleName: string;
   /** More than one leg: show the date of each. */
   showDate: boolean;
   /** The booking is cancelled or declined: no ride status. */
@@ -265,6 +306,7 @@ type TripLegCardProps = {
 const TripLegCard = ({
   bookingId,
   trip,
+  vehicleName,
   showDate,
   bookingClosed,
   timezone,
@@ -334,12 +376,19 @@ const TripLegCard = ({
       ) : null}
 
       {!bookingClosed && trip.chauffeur ? (
-        <ChauffeurCard trip={trip} onReload={onReload} />
-      ) : null}
-
-      {onOpenChat ? (
-        <ChatButton trip={trip} onPress={() => onOpenChat(trip)} />
-      ) : null}
+        <ChauffeurCard
+          trip={trip}
+          vehicleName={vehicleName}
+          onOpenChat={onOpenChat}
+          onReload={onReload}
+        />
+      ) : (
+        <ContactRow
+          trip={trip}
+          onOpenChat={onOpenChat}
+          style={styles.contact}
+        />
+      )}
 
       <Text style={styles.label}>FROM</Text>
       <Text style={styles.value}>{trip.pickup.address}</Text>
@@ -515,7 +564,23 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '700', color: COLORS.ink },
   rating: { fontSize: 13.5, fontWeight: '600', color: COLORS.brandDark },
   car: { fontSize: 13, color: COLORS.text, marginTop: 2 },
-  chatButton: { marginBottom: 14 },
+  contact: { marginBottom: 14 },
+  contactRow: { flexDirection: 'row', gap: 10 },
+  carBlock: { gap: 10 },
+  carRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  plate: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    overflow: 'hidden',
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    color: COLORS.ink,
+    backgroundColor: COLORS.card,
+  },
   chatBadge: {
     minWidth: 22,
     height: 22,

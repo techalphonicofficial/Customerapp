@@ -1,33 +1,55 @@
 /**
  * The road of a trip from our API, with distance and driving time from the car
- * to where it is heading. Asked about once a minute, and sooner when the car
- * leaves the road we drew. Without an answer the map works, only without a line.
+ * to where it is heading. Every answer is a paid Google call, so it is asked
+ * again only when the car leaves the road, or now and then. Without an answer the map works, only without a line.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { decodePath, measureRoad, placeOnRoad, Point } from './geo';
+import {
+  decodePath,
+  measureRoad,
+  metresBetween,
+  nextTurn,
+  placeOnRoad,
+  Point,
+  Turn,
+  turnsOnRoad,
+} from './geo';
 
 export type TripRoute = {
   path: string | null;
+  stops?: (Point & { address: string })[];
+  /** How many of the stops are finished. */
+  stopsDone?: number;
   live: {
-    to: 'pickup' | 'dropoff';
+    /** stop = the next one: stops[stopsDone]. */
+    to: 'pickup' | 'stop' | 'dropoff';
     path: string;
     km: number;
     minutes: number;
+    turns?: Turn[];
   } | null;
 };
 
-const REFRESH_MS = 60000;
-const OFF_ROAD_MS = 15000;
-const OFF_ROAD_M = 120;
+const REFRESH_MS = 5 * 60000;
+const OFF_ROAD_MS = 10000;
+const OFF_ROAD_M = 70;
+/** Standing beside the road (a parking lot): the answer would be the same. */
+const MOVED_M = 40;
+/** This close our API tells the customer, so it has to hear from us then. */
+const NEAR_MINUTES = 2;
+const NEAR_MS = 20000;
 
 export const useTripRoute = (
   load: (car: Point | null) => Promise<TripRoute>,
   /** A new trip or status: the old answer is not true any more. */
   key: string,
   car: Point | null,
+  /** Chauffeur: ask once more when the pickup is near. */
+  tellsNear = false,
 ) => {
   const [answer, setAnswer] = useState<{ key: string; route: TripRoute }>();
   const askedAt = useRef(0);
+  const askedFrom = useRef<Point | null>(null);
   const asking = useRef(false);
   const keyRef = useRef(key);
   const loadRef = useRef(load);
@@ -48,6 +70,35 @@ export const useTripRoute = (
     () => (car ? placeOnRoad(toTarget, car) : null),
     [toTarget, car],
   );
+
+  const turns = useMemo(
+    () => turnsOnRoad(toTarget, route?.live?.turns ?? []),
+    [toTarget, route?.live],
+  );
+  // Google's answer is from a while ago: count down what was driven since.
+  const live = useMemo(() => {
+    if (!route?.live) {
+      return null;
+    }
+    const { to, km, minutes } = route.live;
+    const left =
+      place && toTarget.metres > 0 && place.offBy <= OFF_ROAD_M
+        ? 1 - place.along / toTarget.metres
+        : 1;
+    return {
+      to,
+      km: km * left,
+      minutes: Math.max(Math.round(minutes * left), 1),
+    };
+  }, [route?.live, place, toTarget]);
+  /** Only while the car is on the road: a turn of another road is wrong. */
+  const turn =
+    place && place.offBy <= OFF_ROAD_M ? nextTurn(turns, place.along) : null;
+  const isNear =
+    tellsNear &&
+    live?.to === 'pickup' &&
+    live.minutes <= NEAR_MINUTES &&
+    (route?.live?.minutes ?? 0) > NEAR_MINUTES;
 
   const hadCar = useRef(false);
   const carRef = useRef(car);
@@ -76,12 +127,18 @@ export const useTripRoute = (
         askedAt.current === 0 ||
         (now !== null && !hadCar.current) ||
         (now !== null && age >= REFRESH_MS) ||
-        (offRoad && age >= OFF_ROAD_MS);
+        (isNear && age >= NEAR_MS) ||
+        (offRoad &&
+          age >= OFF_ROAD_MS &&
+          now !== null &&
+          (askedFrom.current === null ||
+            metresBetween(askedFrom.current, now) >= MOVED_M));
       if (!due || asking.current) {
         return;
       }
       asking.current = true;
       askedAt.current = Date.now();
+      askedFrom.current = now;
       hadCar.current = now !== null;
       loadRef
         .current(now)
@@ -102,26 +159,16 @@ export const useTripRoute = (
     ask();
     const timer = setInterval(ask, 5000);
     return () => clearInterval(timer);
-  }, [key, offRoad]);
+  }, [key, offRoad, isNear]);
 
-  // Google's answer is from up to a minute ago: count down what was driven since.
-  const live = useMemo(() => {
-    if (!route?.live) {
-      return null;
-    }
-    const { to, km, minutes } = route.live;
-    const left =
-      place && toTarget.metres > 0 && place.offBy <= OFF_ROAD_M
-        ? 1 - place.along / toTarget.metres
-        : 1;
-    return {
-      to,
-      km: km * left,
-      minutes: Math.max(Math.round(minutes * left), 1),
-    };
-  }, [route?.live, place, toTarget]);
+  /** The stop it is heading to, with its number. */
+  const stopIndex = route?.stopsDone ?? 0;
+  const stop =
+    route?.live?.to === 'stop' && route.stops?.[stopIndex]
+      ? { number: stopIndex + 1, place: route.stops[stopIndex] }
+      : null;
 
-  return { ride, toTarget, live };
+  return { ride, toTarget, live, turn, stop };
 };
 
 /** "8 min", "1 h 5 min" */

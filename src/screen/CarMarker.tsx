@@ -23,7 +23,7 @@ const LINE = '#2563EB';
 /** The drive lasts as long as the time between two positions, within these. */
 const MIN_GLIDE_MS = 800;
 const MAX_GLIDE_MS = 6000;
-const FRAME_MS = 50;
+export const FRAME_MS = 50;
 /** Further than this is a new start (signal lost), not a drive: jump there. */
 const JUMP_M = 1500;
 /** GPS is this wrong at most: a car this close to the road is on it. */
@@ -34,9 +34,9 @@ const BACK_M = 30;
 const MOVING = 3;
 const WRONG_WAY = 110;
 
-type CarPosition = Point & { heading?: number; speed?: number };
+export type CarPosition = Point & { heading?: number; speed?: number };
 /** along = metres on the road; null = beside it, at its own position. */
-type Pose = Point & { heading: number; along: number | null };
+export type Pose = Point & { heading: number; along: number | null };
 
 export const RoadLine = ({ points }: { points: Point[] }) =>
   points.length > 1 ? (
@@ -81,7 +81,13 @@ export const poseFor = (
   return { lat: car.lat, lng: car.lng, heading: car.heading ?? 0, along: null };
 };
 
-const useDrive = (car: CarPosition, road: Road | null) => {
+const useDrive = (
+  car: CarPosition,
+  road: Road | null,
+  onMove?: (pose: Pose) => void,
+) => {
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
   const [drive, setDrive] = useState(() => {
     const pose = poseFor(car, road, null);
     return { road, shown: pose, target: pose };
@@ -114,6 +120,7 @@ const useDrive = (car: CarPosition, road: Road | null) => {
     const target = poseFor(car, road, from.along);
     const put = (shown: Pose) => {
       shownRef.current = shown;
+      onMoveRef.current?.(shown);
       setDrive({ road, shown, target });
     };
     const metres = metresBetween(from, target);
@@ -163,13 +170,16 @@ const MovingCar = ({
   position,
   road,
   title,
+  onMove,
 }: {
   position: CarPosition;
   /** The road it drives now; null = just show the car. */
   road: Road | null;
   title?: string;
+  /** Every step of the drive, so the map can move with the car. */
+  onMove?: (pose: Pose) => void;
 }) => {
-  const { road: line, shown, target } = useDrive(position, road);
+  const { road: line, shown, target } = useDrive(position, road, onMove);
   // Android draws the marker once: wait until the picture is there.
   const [drawn, setDrawn] = useState(false);
   useEffect(() => {
@@ -180,8 +190,7 @@ const MovingCar = ({
   // Two pieces: the long one changes only with a new position, the short one
   // between the moving car and there changes with every frame.
   const from =
-    target.along ??
-    (line ? placeOnRoad(line, target)?.along ?? null : null);
+    target.along ?? (line ? placeOnRoad(line, target)?.along ?? null : null);
   const far = useMemo(
     () => (line && from !== null ? roadBetween(line, from, line.metres) : []),
     [line, from],

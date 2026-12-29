@@ -157,3 +157,51 @@ export const roadBetween = (road: Road, from: number, to: number): Point[] => {
 /** Degrees to turn from one heading to another the short way (-180..180). */
 export const turnBetween = (from: number, to: number) =>
   ((((to - from) % 360) + 540) % 360) - 180;
+
+/** One place where the driver has to turn, from our API. */
+export type Turn = Point & { type: string; text: string };
+/** along = metres from the start of the road. */
+export type RoadTurn = { along: number; type: string; text: string };
+
+/** Puts the turns on the road, in driving order. */
+export const turnsOnRoad = (road: Road, turns: Turn[]): RoadTurn[] => {
+  let before = 0;
+  return turns.flatMap(turn => {
+    const place = placeOnRoad(road, turn, before);
+    if (!place || place.along < before) {
+      return [];
+    }
+    before = place.along;
+    return [{ along: place.along, type: turn.type, text: turn.text }];
+  });
+};
+
+/** A turn this close behind the car is still being driven. */
+const TURNING_M = 8;
+
+/** The next turn for a car at this place, and how far it is. */
+export const nextTurn = (turns: RoadTurn[], along: number) => {
+  const turn = turns.find(item => item.along > along - TURNING_M);
+  return turn
+    ? {
+        type: turn.type,
+        text: turn.text,
+        metres: Math.max(turn.along - along, 0),
+      }
+    : null;
+};
+
+/** How far an "up" arrow turns to show it: -90 = left, 90 = right. */
+export const turnAngle = (type: string) => {
+  const side = type.endsWith('LEFT') ? -1 : type.endsWith('RIGHT') ? 1 : 0;
+  if (type.startsWith('UTURN')) {
+    return 180;
+  }
+  if (type.includes('SHARP')) {
+    return side * 135;
+  }
+  if (/SLIGHT|RAMP|FORK/.test(type)) {
+    return side * 45;
+  }
+  return side * 90;
+};

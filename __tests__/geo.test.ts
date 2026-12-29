@@ -8,6 +8,9 @@ import {
   pointOnRoad,
   roadBetween,
   turnBetween,
+  nextTurn,
+  turnAngle,
+  turnsOnRoad,
 } from '../src/live/geo';
 
 test('decodes a Google polyline', () => {
@@ -73,4 +76,30 @@ test('on a road that comes back, the car stays on its own part', () => {
   const placed = placeOnRoad(thereAndBack, car, back - 60)!;
   expect(Math.abs(placed.along - back)).toBeLessThan(20);
   expect(placeOnRoad(thereAndBack, car, 4000)!.along).toBeLessThan(5000);
+});
+
+test('turns: the next one ahead, in driving order', () => {
+  // North about 1.1 km, then east.
+  const corner = measureRoad([
+    { lat: 43.6, lng: -79.4 },
+    { lat: 43.61, lng: -79.4 },
+    { lat: 43.61, lng: -79.39 },
+  ]);
+  const turns = turnsOnRoad(corner, [
+    { lat: 43.61, lng: -79.4, type: 'TURN_RIGHT', text: 'Turn right' },
+    { lat: 43.61, lng: -79.395, type: 'TURN_LEFT', text: 'Turn left' },
+  ]);
+  const first = nextTurn(turns, 0);
+  expect(first?.type).toBe('TURN_RIGHT');
+  expect(first?.metres).toBeCloseTo(1112, -1);
+  expect(nextTurn(turns, 1130)?.type).toBe('TURN_LEFT');
+  expect(nextTurn(turns, corner.metres)).toBeNull();
+});
+
+test('turns: the arrow points to the right side', () => {
+  expect(turnAngle('TURN_LEFT')).toBe(-90);
+  expect(turnAngle('TURN_SLIGHT_RIGHT')).toBe(45);
+  expect(turnAngle('TURN_SHARP_LEFT')).toBe(-135);
+  expect(turnAngle('UTURN_LEFT')).toBe(180);
+  expect(turnAngle('MERGE')).toBe(0);
 });

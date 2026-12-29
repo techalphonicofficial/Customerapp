@@ -370,8 +370,12 @@ export type LiveAccess = {
 /** The road of the live ride (GET …/bookings/{id}/route). Paths are encoded polylines. */
 export type TripRoute = {
   path: string | null;
+  stops?: { address: string; lat: number; lng: number }[];
+  /** How many of the stops are finished. */
+  stopsDone?: number;
   live: {
-    to: 'pickup' | 'dropoff';
+    /** stop = the next one: stops[stopsDone]. */
+    to: 'pickup' | 'stop' | 'dropoff';
     path: string;
     km: number;
     minutes: number;
