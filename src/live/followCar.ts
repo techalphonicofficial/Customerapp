@@ -65,7 +65,9 @@ export const followCar = (
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
+  let listenedAt = 0;
   const listen = (access: LiveAccess) => {
+    listenedAt = Date.now();
     unsubscribe?.();
     const db = getDatabase(getApp(), access.databaseUrl);
     unsubscribe = onValue(
@@ -78,8 +80,9 @@ export const followCar = (
       },
       () => {
         // Permission denied: the token ran out or the trip ended. Renew now.
+        // Refused again right away: wait, or this would never stop asking.
         if (!stopped) {
-          schedule(0);
+          schedule(Date.now() - listenedAt < RETRY_MS ? RETRY_MS : 0);
         }
       },
     );

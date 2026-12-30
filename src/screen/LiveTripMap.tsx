@@ -5,7 +5,7 @@
  * No location permission is asked and the customer's own position is never
  * shown: customers book for later, so only the car and the trip places matter.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import { FollowState, followCar } from '../live/followCar';
 import { measureRoad } from '../live/geo';
 import {
@@ -32,6 +32,8 @@ type Props = {
   pickupAt: string;
   /** 400 not_live: the trip is no longer live, reload the booking. */
   onNotLive: () => void;
+  /** Full screen: the chauffeur, the car, message and call. */
+  renderFullInfo?: (close: () => void) => ReactNode;
 };
 
 /** "Last updated 3 min ago", refreshed every 15 s; null while fresh. */
@@ -59,6 +61,7 @@ const LiveTripMap = ({
   dropoff,
   pickupAt,
   onNotLive,
+  renderFullInfo,
 }: Props) => {
   const [state, setState] = useState<FollowState>('loading');
   const [position, setPosition] = useState<LivePosition | null>(null);
@@ -155,6 +158,7 @@ const LiveTripMap = ({
       car={position}
       drivesRoad={status !== 'arrived'}
       info={info}
+      renderFullInfo={renderFullInfo}
     />
   );
 };

@@ -2,10 +2,12 @@
  * The light, quiet trip map of both apps (same file in both): what happens now
  * on top (time, distance), under it one road, the places that matter now and
  * the car, which drives on the road and points along it. While it drives, the
- * car stays in the middle; a finger moves the map, "Re-center" goes back.
+ * car stays in the middle; a finger moves the map, "Re-center" goes back. The
+ * corner button opens the same map on the full screen, with what matters now.
  */
 import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  Modal,
   PixelRatio,
   Platform,
   Pressable,
@@ -13,6 +15,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { placeOnRoad, Point, Road, roadBetween, turnAngle } from '../live/geo';
 import MovingCar, { CarPosition, FRAME_MS, Pose, RoadLine } from './CarMarker';
@@ -48,7 +51,6 @@ const PIN_COLOR = {
 
 /** Google's map without shops, bus stops and road numbers, in soft colours. */
 const LIGHT_MAP = [
-  { elementType: 'geometry', stylers: [{ color: '#F5F6F7' }] },
   { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
   { elementType: 'labels.text.fill', stylers: [{ color: '#7A818C' }] },
   { elementType: 'labels.text.stroke', stylers: [{ color: '#FFFFFF' }] },
@@ -95,6 +97,7 @@ const CAR_ZOOM =
   Platform.OS === 'android' ? { zoom: 16.5 } : { altitude: 1400 };
 /** Coming to the car takes this long; after that the map moves with it. */
 const COME_MS = 600;
+const TOUCH_MS = 4000;
 /** While the whole road is shown, it is fitted again this often. */
 const FOLLOW_MS = 15000;
 /** Room around what is shown. Android counts in real pixels here. */
@@ -165,19 +168,7 @@ const PlacePin = ({ pin }: { pin: MapPin }) => {
   );
 };
 
-const TripMap = ({
-  step,
-  pins: allPins,
-  road,
-  car,
-  drivesRoad,
-  info,
-  carTitle,
-  headingUp = false,
-  turn,
-  speed,
-  footer,
-}: {
+type Props = {
   /** Changes with the trip and its status: the map then shows everything again. */
   step: string;
   /** Only the places that matter now. */
@@ -194,11 +185,31 @@ const TripMap = ({
   /** km/h; undefined = not shown. */
   speed?: number;
   footer?: ReactNode;
-}) => {
+  /** Full screen only: who and where; call `close` before leaving the map. */
+  renderFullInfo?: (close: () => void) => ReactNode;
+};
+
+const MapCard = ({
+  step,
+  pins: allPins,
+  road,
+  car,
+  drivesRoad,
+  info,
+  carTitle,
+  headingUp = false,
+  turn,
+  speed,
+  footer,
+  renderFullInfo,
+  isFull,
+  onToggleFull,
+}: Props & { isFull: boolean; onToggleFull: () => void }) => {
+  const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
-  /** free = a finger moved the map. */
-  const [view, setView] = useState<'car' | 'all' | 'free'>('car');
+  /** A finger moved the map. */
+  const [isFree, setIsFree] = useState(false);
   const fittedAt = useRef(0);
   const pins = allPins.filter(pin => hasPosition(pin.place));
   const pinsKey = pins
@@ -206,13 +217,13 @@ const TripMap = ({
     .join('|');
   const hasRoad = road.points.length > 1;
   const hasCar = car !== null;
-  const canFollow = hasCar && drivesRoad;
-  const shows = view === 'car' && !canFollow ? 'all' : view;
+  // Without a car (not driving yet) the whole ride is shown.
+  const shows = isFree ? 'free' : hasCar ? 'car' : 'all';
   const follows = ready && shows === 'car';
 
-  // A new step shows everything again, even after a finger moved the map.
+  // A new step starts at the car again, even after a finger moved the map.
   useEffect(() => {
-    setView('car');
+    setIsFree(false);
   }, [step]);
   useEffect(() => {
     fittedAt.current = 0;
@@ -251,7 +262,8 @@ const TripMap = ({
   // The car stays in the middle: the map makes every step the car makes.
   const pose = useRef<Pose | null>(null);
   const waitUntil = useRef(0);
-  const touching = useRef(false);
+  /** 0 = no finger on the map. */
+  const touchedAt = useRef(0);
   const centre = useRef((_ms: number, _zoom?: boolean) => {});
   centre.current = (ms, zoom = false) => {
     const at = pose.current ?? car;
@@ -282,19 +294,27 @@ const TripMap = ({
   }, [follows, step]);
   const handleMove = (next: Pose) => {
     pose.current = next;
-    if (follows && !touching.current && Date.now() >= waitUntil.current) {
+    // The end of a touch can get lost: after a while the car wins again.
+    const isTouched = Date.now() - touchedAt.current < TOUCH_MS;
+    if (follows && !isTouched && Date.now() >= waitUntil.current) {
       centre.current(FRAME_MS);
     }
   };
   const handleTouchEnd = () => {
-    touching.current = false;
+    touchedAt.current = 0;
+  };
+  const handleRecenter = () => {
+    touchedAt.current = 0;
+    setIsFree(false);
   };
 
   if (pins.length === 0) {
     return null;
   }
   return (
-    <View style={styles.card}>
+    <View
+      style={isFull ? [styles.full, { paddingTop: insets.top }] : styles.card}
+    >
       {info ? (
         <View style={styles.info} accessibilityLiveRegion="polite">
           <View style={styles.flex}>
@@ -340,9 +360,9 @@ const TripMap = ({
         </View>
       ) : null}
       <View
-        style={styles.mapSpace}
+        style={isFull ? styles.mapFull : styles.mapSpace}
         onTouchStart={() => {
-          touching.current = true;
+          touchedAt.current = Date.now();
         }}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
@@ -357,7 +377,7 @@ const TripMap = ({
           initialRegion={regionOf(pins.map(pin => pin.place))}
           maxZoomLevel={18}
           onMapReady={() => setReady(true)}
-          onPanDrag={() => setView('free')}
+          onPanDrag={() => setIsFree(true)}
           showsUserLocation={false}
           showsMyLocationButton={false}
           showsCompass={false}
@@ -398,29 +418,39 @@ const TripMap = ({
             </Text>
           </View>
         ) : null}
+        <Pressable
+          style={({ pressed }) => [
+            styles.expand,
+            pressed && styles.controlPressed,
+          ]}
+          onPress={onToggleFull}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={isFull ? 'Close full screen' : 'Full screen map'}
+        >
+          {isFull ? (
+            <>
+              <View style={[styles.closeBar, styles.closeBarA]} />
+              <View style={[styles.closeBar, styles.closeBarB]} />
+            </>
+          ) : (
+            <View style={styles.corners}>
+              <View style={[styles.corner, styles.cornerTopLeft]} />
+              <View style={[styles.corner, styles.cornerTopRight]} />
+              <View style={[styles.corner, styles.cornerBottomLeft]} />
+              <View style={[styles.corner, styles.cornerBottomRight]} />
+            </View>
+          )}
+        </Pressable>
         <View style={styles.controls} pointerEvents="box-none">
-          {canFollow && shows !== 'all' ? (
-            <Pressable
-              style={({ pressed }) => [
-                styles.control,
-                pressed && styles.controlPressed,
-              ]}
-              onPress={() => setView('all')}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Show the whole route"
-            >
-              <Text style={styles.controlText}>Full route</Text>
-            </Pressable>
-          ) : null}
-          {shows === 'free' || (canFollow && shows === 'all') ? (
+          {isFree ? (
             <Pressable
               style={({ pressed }) => [
                 styles.control,
                 styles.recenter,
                 pressed && styles.recenterPressed,
               ]}
-              onPress={() => setView('car')}
+              onPress={handleRecenter}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Re-center the map"
@@ -435,7 +465,14 @@ const TripMap = ({
           ) : null}
         </View>
       </View>
-      {footer}
+      {isFull ? (
+        <View style={{ paddingBottom: insets.bottom }}>
+          {renderFullInfo?.(onToggleFull)}
+          {footer}
+        </View>
+      ) : (
+        footer
+      )}
     </View>
   );
 };
@@ -449,6 +486,61 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
     backgroundColor: COLORS.card,
   },
+  full: { flex: 1, backgroundColor: COLORS.card },
+  mapFull: { flex: 1, backgroundColor: '#F5F6F7' },
+  expand: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E3E6EA',
+    elevation: 3,
+    shadowColor: '#000000',
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  corners: { width: 18, height: 18 },
+  corner: {
+    position: 'absolute',
+    width: 7,
+    height: 7,
+    borderColor: COLORS.ink,
+  },
+  cornerTopLeft: { top: 0, left: 0, borderTopWidth: 2.5, borderLeftWidth: 2.5 },
+  cornerTopRight: {
+    top: 0,
+    right: 0,
+    borderTopWidth: 2.5,
+    borderRightWidth: 2.5,
+  },
+  cornerBottomLeft: {
+    bottom: 0,
+    left: 0,
+    borderBottomWidth: 2.5,
+    borderLeftWidth: 2.5,
+  },
+  cornerBottomRight: {
+    bottom: 0,
+    right: 0,
+    borderBottomWidth: 2.5,
+    borderRightWidth: 2.5,
+  },
+  closeBar: {
+    position: 'absolute',
+    width: 20,
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: COLORS.ink,
+  },
+  closeBarA: { transform: [{ rotate: '45deg' }] },
+  closeBarB: { transform: [{ rotate: '-45deg' }] },
   info: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -507,7 +599,7 @@ const styles = StyleSheet.create({
   speed: {
     position: 'absolute',
     left: 12,
-    bottom: 34,
+    bottom: 46,
     width: 58,
     height: 58,
     borderRadius: 29,
@@ -573,5 +665,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
 });
+
+const TripMap = (props: Props) => {
+  const [isFull, setIsFull] = useState(false);
+  const toggle = () => setIsFull(value => !value);
+  return (
+    <>
+      {/* One map at a time: the small one rests while the big one is open. */}
+      {isFull ? (
+        <View style={[styles.card, styles.mapSpace]} />
+      ) : (
+        <MapCard {...props} isFull={false} onToggleFull={toggle} />
+      )}
+      <Modal
+        visible={isFull}
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={toggle}
+      >
+        {isFull ? <MapCard {...props} isFull onToggleFull={toggle} /> : null}
+      </Modal>
+    </>
+  );
+};
 
 export default TripMap;

@@ -396,6 +396,7 @@ const BottomTabScreen = ({ onLogoutSuccess }: BottomTabScreenProps) => {
         onOpenMenu={handleOpenMenu}
         onOpenNotifications={() => setShowNotifications(true)}
         onStartBooking={handleStartBooking}
+        onOpenTrip={setTripId}
         onOpenFleet={handleOpenFleet}
         onOpenVehicle={setVehicle}
         onOpenJourney={setJourney}

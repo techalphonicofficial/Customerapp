@@ -371,6 +371,45 @@ const TripLegCard = ({
             dropoff={trip.dropoff}
             pickupAt={trip.pickupAt}
             onNotLive={onReload}
+            renderFullInfo={close => (
+              <View style={styles.fullInfo}>
+                {trip.chauffeur ? (
+                  <View style={styles.carRow}>
+                    <View style={styles.flex}>
+                      <Text style={styles.name} numberOfLines={1}>
+                        {trip.chauffeur.name}
+                      </Text>
+                      {trip.car ? (
+                        <Text style={styles.car} numberOfLines={1}>
+                          {[trip.car.colour, trip.car.make, trip.car.model]
+                            .filter(Boolean)
+                            .join(' ')}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {trip.car ? (
+                      <Text style={styles.plate}>{trip.car.plate}</Text>
+                    ) : null}
+                  </View>
+                ) : null}
+                <Text style={styles.car} numberOfLines={2}>
+                  {status === 'on_board' && trip.dropoff
+                    ? `Drop-off: ${trip.dropoff.address}`
+                    : `Pickup: ${trip.pickup.address}`}
+                </Text>
+                <ContactRow
+                  trip={trip}
+                  onOpenChat={
+                    onOpenChat
+                      ? chosen => {
+                          close();
+                          onOpenChat(chosen);
+                        }
+                      : undefined
+                  }
+                />
+              </View>
+            )}
           />
         </View>
       ) : null}
@@ -566,6 +605,7 @@ const styles = StyleSheet.create({
   car: { fontSize: 13, color: COLORS.text, marginTop: 2 },
   contact: { marginBottom: 14 },
   contactRow: { flexDirection: 'row', gap: 10 },
+  fullInfo: { padding: 14, gap: 10 },
   carBlock: { gap: 10 },
   carRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   plate: {

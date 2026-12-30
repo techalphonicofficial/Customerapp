@@ -33,6 +33,7 @@ import {
   PressScale,
   Skeleton,
 } from './ui';
+import { TRIP_STATUS_TEXT } from './TripLegCard';
 
 type JourneysScreenProps = {
   onOpenLogin: () => void;
@@ -89,6 +90,7 @@ const JourneysScreen = ({
 
   const renderTrip = ({ item, index }: { item: Booking; index: number }) => {
     const firstTrip = item.trips[0];
+    const liveLeg = item.trips.find(leg => leg.live);
     const isOver = item.status === 'cancelled' || item.status === 'declined';
     const isWaiting = item.status === 'awaiting_payment';
     return (
@@ -112,7 +114,9 @@ const JourneysScreen = ({
                   isWaiting && styles.statusTextWaiting,
                 ]}
               >
-                {STATUS_LABELS[item.status]}
+                {liveLeg
+                  ? TRIP_STATUS_TEXT[liveLeg.status]
+                  : STATUS_LABELS[item.status]}
               </Text>
             </View>
           </View>

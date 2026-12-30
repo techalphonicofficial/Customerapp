@@ -46,6 +46,7 @@ import {
   Skeleton,
   StatusBarCover,
 } from './ui';
+import LiveTripCard from './LiveTripCard';
 import VehicleCard, { VehicleCardSkeleton } from './VehicleCard';
 
 const SCROLL_THRESHOLD = 50;
@@ -74,6 +75,8 @@ type HomeScreenProps = {
   /** The bell: notifications of a signed-in customer. */
   onOpenNotifications?: () => void;
   onStartBooking?: (params?: BookingLaunchParams) => void;
+  /** The ride that is on now: its live map. */
+  onOpenTrip: (bookingId: string) => void;
   onOpenFleet: () => void;
   onOpenVehicle: (vehicle: Vehicle) => void;
   /** A journey card: its page (picture, features, button). */
@@ -198,6 +201,7 @@ const HomeScreen = ({
   onOpenMenu,
   onOpenNotifications,
   onStartBooking,
+  onOpenTrip,
   onOpenFleet,
   onOpenVehicle,
   onOpenJourney,
@@ -426,6 +430,9 @@ const HomeScreen = ({
               </EnterView>
 
               <EnterView style={styles.heroLowerContent} fromY={60} delay={260}>
+                {isKeyboardVisible ? null : (
+                  <LiveTripCard onOpen={onOpenTrip} />
+                )}
                 <View
                   style={[
                     styles.destinationBlock,
