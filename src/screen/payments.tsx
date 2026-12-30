@@ -309,7 +309,8 @@ export const timelineText = (
   return parts.join(' · ');
 };
 
-const leftText = (ms: number) => {
+/** Time left to pay: "42:10 left", "3 h 5 min left". */
+export const leftText = (ms: number) => {
   const totalMinutes = Math.ceil(ms / 60000);
   if (totalMinutes > 60 * 24) {
     return `${Math.floor(totalMinutes / (60 * 24))} d ${Math.floor(

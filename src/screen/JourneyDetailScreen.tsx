@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
-  Image,
   Linking,
   ScrollView,
   StatusBar,
@@ -21,6 +20,9 @@ import {
   useTripsStore,
 } from '../store';
 import type { BookingDetailsPatch, TripBooking } from '../store/useTripsStore';
+import { VehiclePhotos } from './carPhotos';
+import FlightFields from './booking/FlightFields';
+import { fullFlightNumber, isFlightNumber } from './booking/airlines';
 import { Field } from './booking/shared';
 import { STATUS_LABELS } from './JourneysScreen';
 import { PaymentCard, paymentMethodText, timelineText } from './payments';
@@ -79,7 +81,10 @@ const textOrNull = (value: string) => value.trim() || null;
 
 const flightValue = (number: string, airline: string): FlightValue =>
   number.trim()
-    ? { number: number.trim(), airline: textOrNull(airline) }
+    ? {
+        number: fullFlightNumber(airline, number),
+        airline: textOrNull(airline),
+      }
     : null;
 
 const sameFlight = (a: FlightValue, b: FlightValue | undefined) =>
@@ -395,6 +400,9 @@ const JourneyDetailScreen = ({
   const editReturnFlight =
     isAirportLeg(returnLeg) && !isLegFinished(returnLeg!.status);
 
+  // The sign belongs to Meet & Greet (older trips may have one without it).
+  const editNameSign = Boolean(trip?.meetGreet || trip?.nameSign);
+
   const handleOpenDetails = () => {
     if (!trip) {
       return;
@@ -421,12 +429,27 @@ const JourneyDetailScreen = ({
     if (!trip || !details) {
       return;
     }
-    const shortFlight = (value: string) => value.trim().length === 1;
+    const isBad = (airline: string, number: string) =>
+      number.trim() !== '' && !isFlightNumber(airline, number);
     if (
-      (editFlight && shortFlight(details.flight)) ||
-      (editReturnFlight && shortFlight(details.returnFlight))
+      (editFlight && isBad(details.airline, details.flight)) ||
+      (editReturnFlight && isBad(details.returnAirline, details.returnFlight))
     ) {
-      setDetailsError('Enter the full flight number, like AC 123.');
+      setDetailsError(
+        'Choose the airline and enter the flight number, like AC 123.',
+      );
+      return;
+    }
+    // An airport pickup needs its flight: it can change, not disappear.
+    if (
+      (editFlight && thereLeg?.flight && !details.flight.trim()) ||
+      (editReturnFlight && returnLeg?.flight && !details.returnFlight.trim())
+    ) {
+      setDetailsError('An airport pickup needs a flight number.');
+      return;
+    }
+    if (trip.meetGreet && !details.nameSign.trim()) {
+      setDetailsError('Meet & Greet needs a name for the sign.');
       return;
     }
     const patch: BookingDetailsPatch = {};
@@ -646,13 +669,7 @@ const JourneyDetailScreen = ({
 
             <View style={styles.card}>
               {/* One picture only: the car that comes, once it is known. */}
-              {trip.vehicle.photoUrl && !carHasPhoto ? (
-                <Image
-                  source={{ uri: trip.vehicle.photoUrl }}
-                  style={styles.photo}
-                  resizeMode="cover"
-                />
-              ) : null}
+              {carHasPhoto ? null : <VehiclePhotos vehicle={trip.vehicle} />}
               {carShown ? null : (
                 <Text style={styles.vehicle}>{trip.vehicle.name}</Text>
               )}
@@ -776,8 +793,12 @@ const JourneyDetailScreen = ({
                 fullWidth
                 label={
                   editFlight || editReturnFlight
-                    ? 'Edit flight, name sign or note'
-                    : 'Edit name sign or note'
+                    ? editNameSign
+                      ? 'Edit flight, name sign or note'
+                      : 'Edit flight or note'
+                    : editNameSign
+                    ? 'Edit name sign or note'
+                    : 'Edit note'
                 }
                 onPress={handleOpenDetails}
                 disabled={isWorking}
@@ -1016,50 +1037,39 @@ const JourneyDetailScreen = ({
             <Text style={styles.sheetTitle}>Edit details</Text>
             <Text style={styles.sheetHint}>These never change the price.</Text>
             {editFlight ? (
-              <>
-                <Field
-                  label="Flight number"
-                  value={details.flight}
-                  onChangeText={flight => updateForm({ flight })}
-                  placeholder="AC 123"
-                  autoCapitalize="characters"
-                  maxLength={12}
-                />
-                <Field
-                  label="Airline"
-                  value={details.airline}
-                  onChangeText={airline => updateForm({ airline })}
-                  placeholder="Air Canada"
-                  maxLength={80}
-                />
-              </>
+              <FlightFields
+                required
+                airline={details.airline}
+                number={details.flight}
+                onChange={({
+                  airline = details.airline,
+                  number = details.flight,
+                }) => updateForm({ airline, flight: number })}
+              />
             ) : null}
             {editReturnFlight ? (
-              <>
-                <Field
-                  label="Return flight number"
-                  value={details.returnFlight}
-                  onChangeText={returnFlight => updateForm({ returnFlight })}
-                  placeholder="AC 456"
-                  autoCapitalize="characters"
-                  maxLength={12}
-                />
-                <Field
-                  label="Return airline"
-                  value={details.returnAirline}
-                  onChangeText={returnAirline => updateForm({ returnAirline })}
-                  placeholder="Air Canada"
-                  maxLength={80}
-                />
-              </>
+              <FlightFields
+                prefix="Return"
+                required
+                airline={details.returnAirline}
+                number={details.returnFlight}
+                onChange={({
+                  airline = details.returnAirline,
+                  number = details.returnFlight,
+                }) =>
+                  updateForm({ returnAirline: airline, returnFlight: number })
+                }
+              />
             ) : null}
-            <Field
-              label="Name on the sign"
-              value={details.nameSign}
-              onChangeText={nameSign => updateForm({ nameSign })}
-              placeholder="Who are we meeting?"
-              maxLength={120}
-            />
+            {editNameSign ? (
+              <Field
+                label="Name on the sign"
+                value={details.nameSign}
+                onChangeText={nameSign => updateForm({ nameSign })}
+                placeholder="Who are we meeting?"
+                maxLength={120}
+              />
+            ) : null}
             <Field
               label="Note for your chauffeur"
               value={details.notes}
@@ -1175,13 +1185,12 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     marginBottom: 10,
   },
-  photo: {
-    width: '100%',
-    aspectRatio: 1.5,
-    borderRadius: 14,
-    marginBottom: 12,
+  vehicle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.ink,
+    marginTop: 12,
   },
-  vehicle: { fontSize: 17, fontWeight: '700', color: COLORS.ink },
   meta: { fontSize: 13, color: COLORS.muted, marginTop: 4 },
   row: {
     flexDirection: 'row',

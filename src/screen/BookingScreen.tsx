@@ -22,6 +22,7 @@ import {
 } from '../store';
 import { quoteKeyOf, QuoteResult } from '../store/useBookingStore';
 import type { CreateBookingRequest } from '../store/useBookingStore';
+import { useLastAirlineStore } from '../store/useLastAirlineStore';
 import { TripBooking, useTripsStore } from '../store/useTripsStore';
 import BookingReview, { contactNeeded } from './BookingReview';
 import BookingSuccess from './BookingSuccess';
@@ -34,6 +35,7 @@ import {
   Draft,
   isSelectable,
   quoteErrorStep,
+  SEARCHED_AIRPORT,
   SEATS,
   STEP_TITLES,
   StepKey,
@@ -41,6 +43,16 @@ import {
 } from './booking/shared';
 import StepExtras from './booking/StepExtras';
 import StepFlight from './booking/StepFlight';
+import { fullFlightNumber } from './booking/airlines';
+import {
+  flightNeeds,
+  flightProblem,
+  meetGreetKind,
+  notesWithFlights,
+  signProblem,
+  wantsMeetGreet,
+  withMeetGreetFee,
+} from './booking/flights';
 import StepVehicle from './booking/StepVehicle';
 import StepWhen, {
   DateField,
@@ -62,7 +74,6 @@ import {
 import DateSheet from './booking/DateSheet';
 import TimeSheet from './booking/TimeSheet';
 import StepWhere, { PlaceTarget, whereProblem } from './booking/StepWhere';
-import StepWho from './booking/StepWho';
 import { Recede, useSpring } from './motion';
 import { BookingPayStep } from './payments';
 import PlaceSearchScreen, { PickedPlace } from './PlaceSearchScreen';
@@ -138,6 +149,8 @@ const placeTitle = (target: PlaceTarget) =>
     ? 'Pickup location'
     : target.kind === 'dropoff'
     ? 'Drop-off location'
+    : target.kind === 'airport'
+    ? 'Search airport'
     : 'Stop on the way';
 
 const BookingScreen = ({
@@ -162,6 +175,8 @@ const BookingScreen = ({
   const fetchAppConfig = useAppConfigStore(state => state.fetchAppConfig);
   const isAuthenticated = useAuthStore(state => state.isAuthenticated);
   const loadAccount = useAuthStore(state => state.loadAccount);
+  const lastAirline = useLastAirlineStore(state => state.airline);
+  const rememberAirline = useLastAirlineStore(state => state.remember);
   const fetchVehicles = useVehiclesStore(state => state.fetchVehicles);
   const fetchPlaces = useBookingStore(state => state.fetchPlaces);
   const fetchAirports = useBookingStore(state => state.fetchAirports);
@@ -221,15 +236,18 @@ const BookingScreen = ({
       carryOns: 0,
       seats: { infant: 0, toddler: 0, booster: 0 },
       meetGreet: false,
+      meetGreetRequest: false,
       gratuity:
         rules.gratuityDefaultBps > 0
           ? { kind: 'bps', bps: rules.gratuityDefaultBps }
           : { kind: 'none' },
       customTip: '',
       flight: '',
-      airline: '',
+      airline: lastAirline,
       returnFlight: '',
-      returnAirline: '',
+      departureFlight: '',
+      departureAirline: lastAirline,
+      returnAirline: lastAirline,
       nameSign: '',
       notes: '',
       forSomeoneElse: false,
@@ -287,15 +305,17 @@ const BookingScreen = ({
   const isFresh = quote !== null && quoteKey === requestKey;
   const airportPickup = Boolean(quote?.airport?.pickup);
   const returnPickup = Boolean(quote?.airport?.returnPickup);
-  // Changing a trip: the flight step only holds Meet & Greet (flight and
+  // Changing a trip: the flight step only holds Meet & Greet, and only when
+  // the trip was booked with it (flight and
   // name sign are edited with "Edit details" on the trip screen).
+  const needs = flightNeeds(draft, quote?.airport);
+  const greetKind = meetGreetKind(needs, quote?.airport);
   const hasFlightStep = changeMode
-    ? airportPickup
-    : airportPickup || returnPickup;
+    ? airportPickup && Boolean(changeOf?.meetGreet)
+    : Boolean(needs.arrival || needs.returnArrival || needs.departure);
   const steps: StepKey[] = [
     'where',
     'when',
-    'who',
     'vehicle',
     ...(hasFlightStep ? (['flight'] as const) : []),
     'extras',
@@ -307,9 +327,14 @@ const BookingScreen = ({
     quote?.options.find(
       option => option.vehicle.id === selectedId && isSelectable(option),
     ) ?? null;
+  /** Meet & Greet the API does not add itself: the office's own fee. */
+  const extraFee =
+    greetKind === 'request' && wantsMeetGreet(draft, greetKind)
+      ? rules.meetGreetFee
+      : 0;
   const selectedPrice =
-    selectedOption && selectedOption.booking !== 'office_quote'
-      ? selectedOption.price
+    selectedOption?.price && selectedOption.booking !== 'office_quote'
+      ? withMeetGreetFee(selectedOption.price, extraFee)
       : null;
   const priceText = !selectedOption
     ? ''
@@ -618,16 +643,7 @@ const BookingScreen = ({
     goNext('where');
   };
 
-  const handleWhenNext = () => {
-    const problem = whenProblem(draft);
-    if (problem) {
-      setStepError('when', problem);
-      return;
-    }
-    goNext('when');
-  };
-
-  const handleWhoNext = async () => {
+  const handleWhenNext = async () => {
     const where = whereProblem(draft);
     if (where) {
       setStepError('where', where);
@@ -637,19 +653,18 @@ const BookingScreen = ({
     const when = whenProblem(draft);
     if (when) {
       setStepError('when', when);
-      goTo('when', false);
       return;
     }
     if (!request) {
       return;
     }
-    setStepError('who', '');
+    setStepError('when', '');
     // Nothing changed since the last price: no need to ask again.
     if (isFresh && quote && !isExpired(quote)) {
-      goNext('who');
+      goNext('when');
       return;
     }
-    if (await runQuote(request, 'who')) {
+    if (await runQuote(request, 'when')) {
       setStepError('vehicle', '');
       goTo('vehicle', true);
     }
@@ -688,7 +703,14 @@ const BookingScreen = ({
   };
 
   const handleSkipFlight = () => {
-    update({ flight: '', airline: '', returnFlight: '', returnAirline: '' });
+    update({
+      flight: '',
+      airline: '',
+      returnFlight: '',
+      returnAirline: '',
+      departureFlight: '',
+      departureAirline: '',
+    });
     goNext('flight');
   };
 
@@ -698,10 +720,17 @@ const BookingScreen = ({
       return;
     }
     setBookingError('');
+    if (flightProblem(draft, needs) ?? signProblem(draft, greetKind)) {
+      goTo('flight', false);
+      return;
+    }
     const textOrNull = (value: string) => value.trim() || null;
     const toFlight = (airline: string, number: string) =>
       number.trim()
-        ? { airline: textOrNull(airline), number: number.trim() }
+        ? {
+            airline: textOrNull(airline),
+            number: fullFlightNumber(airline, number),
+          }
         : null;
     const body: CreateBookingRequest = {
       quoteId: quote.quoteId,
@@ -715,8 +744,9 @@ const BookingScreen = ({
       returnFlight: returnPickup
         ? toFlight(draft.returnAirline, draft.returnFlight)
         : null,
-      nameSign: hasFlightStep ? textOrNull(draft.nameSign) : null,
-      notes: textOrNull(draft.notes),
+      nameSign:
+        airportPickup && draft.meetGreet ? textOrNull(draft.nameSign) : null,
+      notes: notesWithFlights(draft, needs, quote.airport, extraFee),
       ...(method === 'invoice' && draft.companyRef.trim()
         ? { companyRef: draft.companyRef.trim() }
         : {}),
@@ -736,6 +766,13 @@ const BookingScreen = ({
     if (result.ok) {
       const booked = result.booking;
       setBooking(booked);
+      rememberAirline(
+        [
+          { airline: draft.airline, number: draft.flight },
+          { airline: draft.departureAirline, number: draft.departureFlight },
+          { airline: draft.returnAirline, number: draft.returnFlight },
+        ].find(item => item.number.trim())?.airline ?? '',
+      );
       // The API says if a card is needed now; pay in car and company
       // invoice never open the card sheet.
       const paysInApp =
@@ -929,6 +966,18 @@ const BookingScreen = ({
       case 'newStop':
         update({ stops: [...draft.stops, picked] });
         break;
+      case 'airport': {
+        const airport = { ...picked, isAirport: true };
+        const code =
+          airports.find(item => item.name === picked.address)?.code ??
+          SEARCHED_AIRPORT;
+        update(
+          draft.tripType === 'hourly' || draft.airportDirection === 'from'
+            ? { airportCode: code, pickup: airport }
+            : { airportCode: code, dropoff: airport },
+        );
+        break;
+      }
     }
     setPlaceSearch(null);
   };
@@ -999,18 +1048,9 @@ const BookingScreen = ({
             h24={h24}
             notes={whenNotes(draft, rules.minNoticeMinutes, crossBorderHours)}
             error={errorOf('when')}
+            isQuoting={isQuoting}
             onOpen={openPicker}
             onNext={handleWhenNext}
-          />
-        );
-      case 'who':
-        return (
-          <StepWho
-            draft={draft}
-            update={update}
-            error={errorOf('who')}
-            isQuoting={isQuoting}
-            onNext={handleWhoNext}
           />
         );
       case 'vehicle':
@@ -1039,8 +1079,8 @@ const BookingScreen = ({
             top={summary}
             draft={draft}
             update={update}
-            airportPickup={airportPickup}
-            returnPickup={returnPickup}
+            needs={needs}
+            meetGreetKind={greetKind}
             meetGreetFee={rules.meetGreetFee}
             {...pricedError('flight')}
             priceText={priceText}
@@ -1103,8 +1143,9 @@ const BookingScreen = ({
             quote={quote}
             option={selectedOption}
             hasFlightStep={hasFlightStep}
-            airportPickup={airportPickup}
-            returnPickup={returnPickup}
+            needs={needs}
+            extraFee={extraFee}
+            meetGreetKind={greetKind}
             promoCode={promoCode}
             payment={payment}
             isPricing={isQuoting}
@@ -1165,6 +1206,8 @@ const BookingScreen = ({
             title={placeTitle(placeSearch.target)}
             initialQuery={placeSearch.query}
             onBack={() => setPlaceSearch(null)}
+            airportsOnly={placeSearch.target.kind === 'airport'}
+            onOpenLogin={onOpenLogin}
             onSelect={picked => handlePlaceSelected(placeSearch.target, picked)}
           />
         ) : null}

@@ -1,38 +1,18 @@
-/** Step 3 "Who": passengers and luggage; Next asks for prices. */
+/** Passengers and luggage, on the same page as the date and time. */
 import React from 'react';
 import { View } from 'react-native';
 import { Stepper } from '../ui';
-import {
-  Draft,
-  StepError,
-  StepFooter,
-  StepLayout,
-  styles as shared,
-  UpdateDraft,
-} from './shared';
+import { Draft, SectionTitle, styles as shared, UpdateDraft } from './shared';
 
-type StepWhoProps = {
-  draft: Draft;
-  update: UpdateDraft;
-  error: string;
-  isQuoting: boolean;
-  onRetry?: () => void;
-  onNext: () => void;
-};
-
-const StepWho = ({
+const WhoFields = ({
   draft,
   update,
-  error,
-  isQuoting,
-  onRetry,
-  onNext,
-}: StepWhoProps) => (
-  <StepLayout
-    footer={
-      <StepFooter label="See prices" onPress={onNext} loading={isQuoting} />
-    }
-  >
+}: {
+  draft: Draft;
+  update: UpdateDraft;
+}) => (
+  <>
+    <SectionTitle>Passengers and luggage</SectionTitle>
     <View style={shared.card}>
       <Stepper
         label="Passengers"
@@ -60,8 +40,7 @@ const StepWho = ({
         onChange={carryOns => update({ carryOns })}
       />
     </View>
-    <StepError message={error} onRetry={onRetry} />
-  </StepLayout>
+  </>
 );
 
-export default StepWho;
+export default WhoFields;

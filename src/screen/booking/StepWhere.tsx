@@ -14,6 +14,7 @@ import { Button, COLORS, EnterView, PressScale, Skeleton } from '../ui';
 import {
   Draft,
   MAX_STOPS,
+  SEARCHED_AIRPORT,
   StepError,
   StepFooter,
   StepLayout,
@@ -27,7 +28,9 @@ export type PlaceTarget =
   | { kind: 'pickup' }
   | { kind: 'dropoff' }
   | { kind: 'stop'; index: number }
-  | { kind: 'newStop' };
+  | { kind: 'newStop' }
+  /** startAtAirport: the airport, from the search. */
+  | { kind: 'airport' };
 
 type StepWhereProps = {
   draft: Draft;
@@ -85,6 +88,14 @@ const StepWhere = ({
   const fromAirport = hourly || draft.airportDirection === 'from';
   const chosenAirport =
     airports.find(airport => airport.code === draft.airportCode) ?? null;
+  const isSearched = draft.airportCode === SEARCHED_AIRPORT;
+  const searchedPlace = isSearched
+    ? fromAirport
+      ? draft.pickup
+      : draft.dropoff
+    : null;
+  /** Shown in the locked airport row; null = no airport chosen yet. */
+  const airportName = chosenAirport?.name ?? searchedPlace?.address ?? null;
 
   const changeTripType = (tripType: TripType) => {
     if (tripType !== 'hourly' || !startAtAirport || fromAirport) {
@@ -226,6 +237,31 @@ const StepWhere = ({
   const airportButtons = () => (
     <>
       <Text style={styles.groupTitle}>Which airport?</Text>
+      <PressScale
+        style={[styles.airportSearch, isSearched && styles.airportCardSelected]}
+        onPress={() => onPickPlace({ kind: 'airport' })}
+        accessibilityLabel="Search another airport"
+      >
+        <Text
+          style={[
+            styles.airportSearchText,
+            isSearched && styles.airportTextSelected,
+          ]}
+          numberOfLines={1}
+        >
+          {searchedPlace
+            ? searchedPlace.address.split(',')[0]
+            : 'Search another airport'}
+        </Text>
+        <Text
+          style={[
+            styles.airportSearchAction,
+            isSearched && styles.airportTextSelected,
+          ]}
+        >
+          {searchedPlace ? 'Change' : 'Search'}
+        </Text>
+      </PressScale>
       {airportsError && airports.length === 0 ? (
         <StepError message={airportsError} onRetry={onRetryAirports} />
       ) : (
@@ -281,7 +317,7 @@ const StepWhere = ({
   const renderAirportMode = () => (
     <>
       {airportButtons()}
-      {chosenAirport ? (
+      {airportName ? (
         <EnterView fromY={16}>
           {hourly ? null : (
             <Segmented
@@ -301,7 +337,7 @@ const StepWhere = ({
                   { kind: 'pickup' },
                   'FROM',
                   draft.pickup,
-                  chosenAirport.name,
+                  airportName,
                   'dot',
                   undefined,
                   true,
@@ -335,7 +371,7 @@ const StepWhere = ({
                   { kind: 'dropoff' },
                   'TO',
                   draft.dropoff,
-                  chosenAirport.name,
+                  airportName,
                   'square',
                   undefined,
                   true,
@@ -454,7 +490,7 @@ const StepWhere = ({
       {startAtAirport ? renderAirportMode() : renderPlaces()}
 
       {savedAddresses.length > 0 &&
-      (!startAtAirport || (chosenAirport && !hourly)) ? (
+      (!startAtAirport || (airportName && !hourly)) ? (
         <View style={styles.saved}>
           <Text style={styles.quickTitle}>SAVED PLACES</Text>
           <View style={styles.savedChips}>
@@ -571,6 +607,24 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     marginBottom: 10,
     marginLeft: 4,
+  },
+  airportSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: 52,
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.brandBorder,
+    backgroundColor: COLORS.card,
+  },
+  airportSearchText: { flex: 1, fontSize: 15, color: COLORS.ink },
+  airportSearchAction: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.brandDark,
   },
   airportScroll: { marginHorizontal: -18, marginBottom: 18 },
   airportContent: { paddingHorizontal: 18, gap: 10 },

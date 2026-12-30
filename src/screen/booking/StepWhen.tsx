@@ -1,13 +1,15 @@
 /**
- * Step 2 "When": pickup date and time in business time (general.timezone),
+ * Step 2 "When and who": pickup date and time in business time (general.timezone),
  * the return for a round trip, the hours for an hourly trip. Each value is
  * an input row that opens its picker in a bottom sheet (BookingScreen).
+ * Passengers and luggage are below; Next asks for prices.
  */
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { COLORS, Stepper } from '../ui';
 import { clockOf, clockText, cityOf, longDate, shortDate } from './dateTime';
 import DateTimeFields from './DateTimeFields';
+import WhoFields from './WhoFields';
 import {
   Draft,
   StepError,
@@ -100,6 +102,7 @@ type StepWhenProps = {
   h24: boolean;
   notes: string[];
   error: string;
+  isQuoting: boolean;
   onOpen: (kind: 'date' | 'time', field: DateField) => void;
   onNext: () => void;
 };
@@ -134,6 +137,7 @@ const StepWhen = ({
   h24,
   notes,
   error,
+  isQuoting,
   onOpen,
   onNext,
 }: StepWhenProps) => {
@@ -166,7 +170,16 @@ const StepWhen = ({
   };
 
   return (
-    <StepLayout footer={<StepFooter onPress={onNext} disabled={!ready} />}>
+    <StepLayout
+      footer={
+        <StepFooter
+          label="See prices"
+          onPress={onNext}
+          disabled={!ready}
+          loading={isQuoting}
+        />
+      }
+    >
       {block('pickupAt', 'Pickup')}
       {draft.tripType === 'round_trip' ? block('returnAt', 'Return') : null}
       {draft.tripType === 'hourly' ? (
@@ -187,6 +200,7 @@ const StepWhen = ({
         </View>
       ))}
       <Text style={shared.hint}>{NOTICE_TEXT}</Text>
+      <WhoFields draft={draft} update={update} />
       <StepError message={error} />
     </StepLayout>
   );

@@ -8,7 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { CATEGORY_LABELS, Vehicle } from '../store';
-import { FacilityChips } from './carPhotos';
+import { FacilityChips, VehiclePhotoStrip } from './carPhotos';
 import { COLORS, PressScale, Skeleton } from './ui';
 
 const FALLBACK_PHOTO = require('../assest/images/homecar.jpg');
@@ -18,7 +18,7 @@ type VehicleCardProps = {
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
-  /** Chips with what it has inside (choosing a vehicle, Our fleet). */
+  /** All its photos and what it has inside (choosing a vehicle, Our fleet). */
   showFacilities?: boolean;
   /** Price, warnings and links below the specs. */
   children?: ReactNode;
@@ -79,6 +79,7 @@ const VehicleCard = ({
         {showFacilities ? (
           <FacilityChips items={vehicle.facilities} style={styles.facilities} />
         ) : null}
+        {showFacilities ? <VehiclePhotoStrip vehicle={vehicle} /> : null}
         {children}
       </View>
     </PressScale>
