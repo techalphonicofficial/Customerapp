@@ -17,6 +17,9 @@ const SOON_MS = 6 * 3600000;
 const LiveTripCard = ({ onOpen }: { onOpen: (bookingId: string) => void }) => {
   const isAuthenticated = useAuthStore(state => state.isAuthenticated);
   const bookings = useTripsStore(state => state.lists.upcoming.items);
+  const isLoaded = useTripsStore(state => state.lists.upcoming.isLoaded);
+  const isLoading = useTripsStore(state => state.lists.upcoming.isLoading);
+  const fetchTrips = useTripsStore(state => state.fetchTrips);
   const refreshTrips = useTripsStore(state => state.refreshTrips);
   const hasGuestTrips = useTripsStore(state => state.guestTrips.length > 0);
   const bookingUpdate = usePushStore(state => state.bookingUpdate);
@@ -35,6 +38,13 @@ const LiveTripCard = ({ onOpen }: { onOpen: (bookingId: string) => void }) => {
     });
     return () => sub.remove();
   }, [canHaveTrips, bookingUpdate, refreshTrips]);
+
+  // Booking, paying or cancelling empties the list: load it again.
+  useEffect(() => {
+    if (canHaveTrips && !isLoaded && !isLoading) {
+      fetchTrips('upcoming');
+    }
+  }, [canHaveTrips, fetchTrips, isLoaded, isLoading]);
 
   const isSoon = bookings.some(booking =>
     booking.trips.some(
@@ -108,9 +118,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 18,
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
+    backgroundColor: COLORS.brand,
   },
-  trackText: { fontSize: 13.5, fontWeight: '700', color: '#FFFFFF' },
+  trackText: { fontSize: 13.5, fontWeight: '700', color: COLORS.goldLight },
 });
 
 export default LiveTripCard;

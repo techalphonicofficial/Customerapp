@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
-import { formatDateTime } from '../api';
+import { formatMoney, formatDateTime } from '../api';
 import {
   Quote,
   QuoteOption,
@@ -15,6 +15,13 @@ import {
 import type { BookingPaymentMethod } from '../store/bookingTypes';
 import { gratuityText } from './booking/StepExtras';
 import { methodLabel, PaymentChoices } from './booking/paymentChoices';
+import { VehiclePhotos } from './carPhotos';
+import { fullFlightNumber } from './booking/airlines';
+import {
+  FlightNeeds,
+  wantsMeetGreet,
+  withMeetGreetFee,
+} from './booking/flights';
 import {
   Draft,
   Field,
@@ -39,8 +46,10 @@ type BookingReviewProps = {
   option: QuoteOption | null;
   /** Step 5 is part of this booking. */
   hasFlightStep: boolean;
-  airportPickup: boolean;
-  returnPickup: boolean;
+  needs: FlightNeeds;
+  meetGreetKind: 'priced' | 'request' | null;
+  /** The Meet & Greet fee when the API leaves it out of its price; else 0. */
+  extraFee: number;
   promoCode: string | null;
   payment: PaymentChoices;
   isPricing: boolean;
@@ -117,8 +126,9 @@ const BookingReview = ({
   quote,
   option,
   hasFlightStep,
-  airportPickup,
-  returnPickup,
+  needs,
+  meetGreetKind,
+  extraFee,
   promoCode,
   payment,
   isPricing,
@@ -151,7 +161,7 @@ const BookingReview = ({
   const method = draft.paymentMethod;
   const missing = !contactComplete
     ? needsContact && isAuthenticated
-      ? 'Enter the passenger’s name, phone and email to book.'
+      ? 'Enter the name, phone and email of the person travelling.'
       : 'Enter your name, phone and email to book.'
     : !method
     ? payment.isLoading
@@ -167,7 +177,7 @@ const BookingReview = ({
 
   const flightLine = (number: string, airline: string, label: string) =>
     number.trim()
-      ? `${label}: ${number.trim().toUpperCase()}${
+      ? `${label}: ${fullFlightNumber(airline, number)}${
           airline.trim() ? ` · ${airline.trim()}` : ''
         }`
       : `${label}: not added`;
@@ -219,9 +229,14 @@ const BookingReview = ({
       />
       <SummaryBlock
         title="Who"
-        onEdit={() => onEdit('who')}
+        onEdit={() => onEdit('when')}
         lines={[whoText(draft)]}
       />
+      {option ? (
+        <View style={styles.photos}>
+          <VehiclePhotos vehicle={option.vehicle} />
+        </View>
+      ) : null}
       <SummaryBlock
         title="Vehicle"
         onEdit={() => onEdit('vehicle')}
@@ -240,21 +255,30 @@ const BookingReview = ({
           title="Flight"
           onEdit={() => onEdit('flight')}
           lines={[
-            airportPickup
+            needs.arrival
               ? flightLine(draft.flight, draft.airline, 'Flight')
               : null,
-            returnPickup
+            needs.departure && draft.departureFlight.trim()
+              ? flightLine(
+                  draft.departureFlight,
+                  draft.departureAirline,
+                  'Departing flight',
+                )
+              : null,
+            needs.returnArrival
               ? flightLine(
                   draft.returnFlight,
                   draft.returnAirline,
                   'Return flight',
                 )
               : null,
-            draft.nameSign.trim()
+            wantsMeetGreet(draft, meetGreetKind) && draft.nameSign.trim()
               ? `Name sign: ${draft.nameSign.trim()}`
               : null,
-            airportPickup
-              ? `Meet & Greet: ${draft.meetGreet ? 'Yes' : 'No'}`
+            meetGreetKind
+              ? `Meet & Greet: ${
+                  wantsMeetGreet(draft, meetGreetKind) ? 'Yes' : 'No'
+                }`
               : null,
           ]}
         />
@@ -276,10 +300,21 @@ const BookingReview = ({
       ) : (
         <PriceBreakdown
           price={
-            option?.booking === 'office_quote' ? null : option?.price ?? null
+            option?.price && option.booking !== 'office_quote'
+              ? withMeetGreetFee(option.price, extraFee)
+              : null
           }
           currency={currency}
           pricing={isPricing || !isFresh}
+          notIncluded={
+            extraFee > 0 && option?.price && option.booking !== 'office_quote'
+              ? `${formatMoney(
+                  option.price.total,
+                )} is for the ride. The ${formatMoney(
+                  extraFee,
+                )} for Meet & Greet is paid separately.`
+              : undefined
+          }
         />
       )}
 
@@ -297,23 +332,19 @@ const BookingReview = ({
             action={isAuthenticated ? undefined : 'Sign in'}
             onAction={isAuthenticated ? undefined : onOpenLogin}
           >
-            {isAuthenticated ? 'Passenger' : 'Your details'}
+            {isAuthenticated ? 'Who is this ride for?' : 'Your details'}
           </SectionTitle>
           <View style={shared.card}>
             {isAuthenticated ? (
               <View style={styles.switchRow}>
                 <View style={shared.flex}>
-                  <Text style={styles.rowLabel}>
-                    {draft.forSomeoneElse
-                      ? 'Someone else is travelling'
-                      : account?.name || 'You'}
-                  </Text>
+                  <Text style={styles.rowLabel}>Booking for someone else</Text>
                   <Text style={styles.rowHint}>
                     {draft.forSomeoneElse
-                      ? 'The chauffeur contacts this passenger.'
-                      : [account?.phone, account?.email]
-                          .filter(Boolean)
-                          .join(' · ')}
+                      ? 'Enter their details. The chauffeur contacts them.'
+                      : `Off: this ride is for you${
+                          account?.name ? `, ${account.name}` : ''
+                        }.`}
                   </Text>
                 </View>
                 <Switch
@@ -328,14 +359,18 @@ const BookingReview = ({
             {needsContact ? (
               <>
                 <Field
-                  label="Full name"
+                  label={draft.forSomeoneElse ? 'Their full name' : 'Full name'}
                   value={contact.name}
                   onChangeText={name => updateContact({ name })}
                   autoComplete="name"
                   maxLength={120}
                 />
                 <Field
-                  label="Mobile number"
+                  label={
+                    draft.forSomeoneElse
+                      ? 'Their mobile number'
+                      : 'Mobile number'
+                  }
                   value={contact.phone}
                   onChangeText={phone => updateContact({ phone })}
                   placeholder="+1 416 555 1234"
@@ -344,7 +379,7 @@ const BookingReview = ({
                   maxLength={30}
                 />
                 <Field
-                  label="Email"
+                  label={draft.forSomeoneElse ? 'Their email' : 'Email'}
                   value={contact.email}
                   onChangeText={email => updateContact({ email })}
                   placeholder="name@example.com"
@@ -447,6 +482,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     marginBottom: 10,
   },
+  photos: { marginBottom: 10 },
   blockTop: {
     flexDirection: 'row',
     alignItems: 'center',

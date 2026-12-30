@@ -583,7 +583,7 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: '#2563EB',
+    backgroundColor: COLORS.brand,
   },
   turnArrow: {
     width: 40,
@@ -591,9 +591,9 @@ const styles = StyleSheet.create({
     lineHeight: 40,
     fontWeight: '800',
     textAlign: 'center',
-    color: '#FFFFFF',
+    color: COLORS.goldLight,
   },
-  turnDistance: { fontSize: 19, fontWeight: '800', color: '#FFFFFF' },
+  turnDistance: { fontSize: 19, fontWeight: '800', color: COLORS.goldLight },
   turnText: { fontSize: 14, lineHeight: 19, color: '#FFFFFF' },
   // Above Google's logo, which has to stay visible.
   speed: {
@@ -646,8 +646,8 @@ const styles = StyleSheet.create({
   },
   controlPressed: { backgroundColor: '#F1F3F5' },
   controlText: { fontSize: 13.5, fontWeight: '700', color: COLORS.ink },
-  recenter: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  recenterPressed: { backgroundColor: '#1D4FD7' },
+  recenter: { backgroundColor: COLORS.brand, borderColor: COLORS.gold },
+  recenterPressed: { backgroundColor: '#3A3A42' },
   recenterText: { color: '#FFFFFF' },
   target: {
     width: 16,

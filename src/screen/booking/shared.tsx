@@ -30,7 +30,6 @@ import {
 export type StepKey =
   | 'where'
   | 'when'
-  | 'who'
   | 'vehicle'
   | 'flight'
   | 'extras'
@@ -38,8 +37,7 @@ export type StepKey =
 
 export const STEP_TITLES: Record<StepKey, string> = {
   where: 'Where to?',
-  when: 'When?',
-  who: 'Who is travelling?',
+  when: 'When and who?',
   vehicle: 'Choose your vehicle',
   flight: 'Your flight',
   extras: 'Extras',
@@ -73,7 +71,10 @@ export type Gratuity =
 /** Everything the customer has answered; kept while they go back. */
 export type Draft = {
   tripType: TripType;
-  /** startAtAirport: the airport chosen under "Which airport?". */
+  /**
+   * startAtAirport: the airport chosen under "Which airport?", or
+   * SEARCHED_AIRPORT for one that is not in the office's list.
+   */
   airportCode: string | null;
   airportDirection: 'from' | 'to';
   pickup: PickedPlace | null;
@@ -87,12 +88,20 @@ export type Draft = {
   carryOns: number;
   seats: Record<SeatType, number>;
   meetGreet: boolean;
+  /**
+   * Meet & Greet at an airport the API has no price for: asked in the note,
+   * never sent as meetGreet (the API would drop it without a word).
+   */
+  meetGreetRequest: boolean;
   gratuity: Gratuity;
   /** Custom tip in dollars, as typed ("20" or "12.50"). */
   customTip: string;
   flight: string;
   airline: string;
   returnFlight: string;
+  /** Drop-off at an airport: the flight to catch. */
+  departureFlight: string;
+  departureAirline: string;
   returnAirline: string;
   nameSign: string;
   notes: string;
@@ -103,6 +112,9 @@ export type Draft = {
   companyRef: string;
   acceptTerms: boolean;
 };
+
+/** airportCode of an airport found with the search. */
+export const SEARCHED_AIRPORT = 'search';
 
 export type UpdateDraft = (patch: Partial<Draft>) => void;
 
@@ -199,7 +211,7 @@ export const quoteErrorStep = (
     return 'when';
   }
   if (code === 'validation_failed') {
-    return 'who';
+    return 'when';
   }
   return null;
 };
@@ -382,10 +394,13 @@ export const PriceBreakdown = ({
   price,
   currency,
   pricing,
+  notIncluded,
 }: {
   price: Price | null;
   currency: string;
   pricing: boolean;
+  /** What the customer pays on top of this total. */
+  notIncluded?: string;
 }) => (
   <View style={[styles.card, styles.priceCard]}>
     {price ? (
@@ -426,6 +441,11 @@ export const PriceBreakdown = ({
         trip is confirmed.
       </Text>
     )}
+    {notIncluded ? (
+      <View style={styles.notIncluded}>
+        <Text style={styles.notIncludedText}>{notIncluded}</Text>
+      </View>
+    ) : null}
   </View>
 );
 
@@ -541,6 +561,21 @@ export const styles = StyleSheet.create({
   },
   totalLabel: { fontSize: 15, fontWeight: '700', color: COLORS.ink },
   totalAmount: { fontSize: 22, fontWeight: '700', color: COLORS.ink },
+  notIncluded: {
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.brandTint,
+    borderWidth: 1,
+    borderColor: COLORS.brandBorder,
+  },
+  notIncludedText: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
   totalSkeleton: { width: 96, height: 24 },
   summary: {
     marginHorizontal: 18,

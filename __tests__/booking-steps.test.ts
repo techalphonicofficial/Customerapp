@@ -51,6 +51,9 @@ const draft = (patch: Partial<Draft> = {}): Draft => ({
   flight: '',
   airline: '',
   returnFlight: '',
+  departureFlight: '',
+  meetGreetRequest: false,
+  departureAirline: '',
   returnAirline: '',
   nameSign: '',
   notes: '',
@@ -106,7 +109,7 @@ test('quote errors go back to the step with the wrong value', () => {
   expect(quoteErrorStep('hours_too_short', [])).toBe('when');
   expect(quoteErrorStep('no_route', [])).toBe('where');
   expect(quoteErrorStep('validation_failed', ['dropoff.lat'])).toBe('where');
-  expect(quoteErrorStep('validation_failed', ['passengers'])).toBe('who');
+  expect(quoteErrorStep('validation_failed', ['passengers'])).toBe('when');
   expect(quoteErrorStep('too_many_child_seats', [])).toBe('extras');
   expect(quoteErrorStep('rate_limited', [])).toBeNull();
 });

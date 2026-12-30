@@ -46,7 +46,9 @@ import {
   Skeleton,
   StatusBarCover,
 } from './ui';
+import BookAgainCard from './BookAgainCard';
 import LiveTripCard from './LiveTripCard';
+import UnpaidTripCard from './UnpaidTripCard';
 import VehicleCard, { VehicleCardSkeleton } from './VehicleCard';
 
 const SCROLL_THRESHOLD = 50;
@@ -431,7 +433,18 @@ const HomeScreen = ({
 
               <EnterView style={styles.heroLowerContent} fromY={60} delay={260}>
                 {isKeyboardVisible ? null : (
-                  <LiveTripCard onOpen={onOpenTrip} />
+                  <>
+                    <LiveTripCard onOpen={onOpenTrip} />
+                    <UnpaidTripCard onOpen={onOpenTrip} />
+                    {onStartBooking ? (
+                      <BookAgainCard
+                        onBookAgain={booking =>
+                          onStartBooking({ bookAgainOf: booking })
+                        }
+                        onOpen={onOpenTrip}
+                      />
+                    ) : null}
+                  </>
                 )}
                 <View
                   style={[

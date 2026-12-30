@@ -97,7 +97,7 @@ const ChangeReview = ({
       />
       <SummaryBlock
         title="Who"
-        onEdit={() => onEdit('who')}
+        onEdit={() => onEdit('when')}
         lines={[whoText(draft)]}
       />
       <SummaryBlock

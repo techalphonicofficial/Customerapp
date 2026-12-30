@@ -13,6 +13,7 @@ import {
   Modal,
   PanResponder,
   PanResponderGestureState,
+  ScrollView,
   StyleProp,
   StyleSheet,
   Text,
@@ -23,7 +24,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { resolveMediaUrl } from '../api';
-import type { TripCar, TripCarPhoto } from '../store';
+import { useVehiclesStore } from '../store';
+import type { TripCar, TripCarPhoto, Vehicle } from '../store';
 import { COLORS } from './ui';
 
 // ---- Facilities ----
@@ -361,7 +363,104 @@ const isGone = async (url: string) => {
   }
 };
 
-/** One picture of the car (outside first); tap → all of them, full screen. */
+/** All pictures in a row of small ones; tap → that one, full screen. */
+const PhotoStrip = ({
+  photos,
+  onOpen,
+}: {
+  photos: ViewerPhoto[];
+  onOpen: (index: number) => void;
+}) =>
+  photos.length > 1 ? (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.thumbs}
+    >
+      {photos.map((photo, index) => (
+        <TouchableOpacity
+          key={photo.url}
+          onPress={() => onOpen(index)}
+          activeOpacity={0.8}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={`Photo ${index + 1} of ${photos.length}`}
+        >
+          <Image
+            source={{ uri: photo.thumbUrl ?? photo.url }}
+            style={styles.thumb}
+            resizeMode="cover"
+          />
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
+  ) : null;
+
+/** Every picture of a type of car. Quotes and bookings carry only one. */
+const usePhotosOf = (vehicle: Vehicle): ViewerPhoto[] => {
+  const known = useVehiclesStore(state =>
+    state.vehicles.find(item => item.id === vehicle.id),
+  );
+  const pictures = (vehicle.media ?? known?.media ?? [])
+    .filter(item => item.kind === 'image')
+    .map(item => ({ url: item.url, thumbUrl: item.thumbUrl }));
+  return pictures.length > 0
+    ? pictures
+    : vehicle.photoUrl
+    ? [{ url: vehicle.photoUrl }]
+    : [];
+};
+
+/** The row for a card that already shows the first picture. */
+export const VehiclePhotoStrip = ({ vehicle }: { vehicle: Vehicle }) => {
+  const photos = usePhotosOf(vehicle);
+  const [openAt, setOpenAt] = useState<number | null>(null);
+  return photos.length > 1 ? (
+    <View style={styles.stripSpace}>
+      <PhotoStrip photos={photos} onOpen={setOpenAt} />
+      <PhotoViewer
+        photos={photos}
+        startIndex={openAt}
+        onClose={() => setOpenAt(null)}
+      />
+    </View>
+  ) : null;
+};
+
+/** The big picture and the row of all of them. */
+export const VehiclePhotos = ({ vehicle }: { vehicle: Vehicle }) => {
+  const photos = usePhotosOf(vehicle);
+  const [openAt, setOpenAt] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  if (!photos.length || failed) {
+    return null;
+  }
+  return (
+    <View style={styles.row}>
+      <TouchableOpacity
+        style={styles.photo}
+        onPress={() => setOpenAt(0)}
+        activeOpacity={0.85}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`Photo of ${vehicle.name}`}
+      >
+        <Image
+          source={{ uri: photos[0].url }}
+          style={styles.photoImage}
+          resizeMode="cover"
+          onError={() => setFailed(true)}
+        />
+      </TouchableOpacity>
+      <PhotoStrip photos={photos} onOpen={setOpenAt} />
+      <PhotoViewer
+        photos={photos}
+        startIndex={openAt}
+        onClose={() => setOpenAt(null)}
+      />
+    </View>
+  );
+};
+
+/** The car that comes: its picture (outside first) and the row of all. */
 export const CarPhoto = ({
   car,
   onReload,
@@ -433,6 +532,7 @@ export const CarPhoto = ({
           <Text style={styles.photoCount}>1 / {photos.length}</Text>
         ) : null}
       </TouchableOpacity>
+      <PhotoStrip photos={photos} onOpen={setOpenAt} />
       <PhotoViewer
         photos={photos}
         startIndex={openAt}
@@ -479,6 +579,14 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     overflow: 'hidden',
     // Grey until the picture is there.
+    backgroundColor: COLORS.line,
+  },
+  stripSpace: { marginTop: 12 },
+  thumbs: { gap: 8 },
+  thumb: {
+    width: 84,
+    height: 60,
+    borderRadius: 10,
     backgroundColor: COLORS.line,
   },
   photoImage: { width: '100%', height: '100%' },

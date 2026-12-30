@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Keyboard,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,7 +17,9 @@ import {
   useAuthStore,
   useBookingStore,
 } from '../store';
+import { looksLikeAirport } from './booking/flights';
 import {
+  Button,
   COLORS,
   EnterView,
   ErrorCard,
@@ -147,6 +150,10 @@ type PlaceSearchScreenProps = {
   initialQuery?: string;
   onSelect: (place: PickedPlace) => void;
   onBack: () => void;
+  /** "Which airport?": airports only, also ones the office's list misses. */
+  airportsOnly?: boolean;
+  /** Guests: the address search needs an account. */
+  onOpenLogin?: () => void;
 };
 
 const PlaceSearchScreen = ({
@@ -154,6 +161,8 @@ const PlaceSearchScreen = ({
   initialQuery = '',
   onSelect,
   onBack,
+  airportsOnly = false,
+  onOpenLogin,
 }: PlaceSearchScreenProps) => {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState(initialQuery);
@@ -162,9 +171,15 @@ const PlaceSearchScreen = ({
   const airportsError = useBookingStore(state => state.airportsError);
   const fetchAirports = useBookingStore(state => state.fetchAirports);
   const savedAddresses = useBookingStore(state => state.savedAddresses);
+  // The search box goes away with the page; its keyboard must too.
+  const handleSelect = (place: PickedPlace) => {
+    Keyboard.dismiss();
+    onSelect(place);
+  };
   const supportPhone = useAppConfigStore(state => state.config.supportPhone);
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
 
-  const sections: { title: string; options: PlaceOption[] }[] = [
+  const allSections: { title: string; options: PlaceOption[] }[] = [
     {
       title: 'SAVED ADDRESSES',
       options: savedAddresses.map(item => ({
@@ -188,14 +203,26 @@ const PlaceSearchScreen = ({
     },
     { title: 'POPULAR PLACES', options: POPULAR_OPTIONS },
   ];
+  const sections = airportsOnly
+    ? allSections.filter(section => section.title === 'AIRPORTS')
+    : allSections;
 
-  const search = useAddressSearch(query);
+  // "montreal" finds its airport, not the city.
+  const typed = query.trim();
+  const search = useAddressSearch(
+    airportsOnly && typed.length >= MIN_LETTERS && !/airport/i.test(typed)
+      ? `${typed} airport`
+      : query,
+  );
   const known = new Set([
     ...savedAddresses.map(item => item.address),
     ...airports.map(a => a.name),
   ]);
+  const isAirportResult = (place: FoundPlace) =>
+    place.kind === 'airport' || looksLikeAirport(place.address);
   const addressOptions: PlaceOption[] = search.places
     .filter(place => !known.has(place.address))
+    .filter(place => !airportsOnly || isAirportResult(place))
     .map(place => {
       const comma = place.address.indexOf(',');
       return {
@@ -207,6 +234,7 @@ const PlaceSearchScreen = ({
           lat: place.lat,
           lng: place.lng,
           country: place.country,
+          ...(isAirportResult(place) ? { isAirport: true } : {}),
         },
       };
     });
@@ -229,7 +257,11 @@ const PlaceSearchScreen = ({
           style={styles.input}
           value={query}
           onChangeText={setQuery}
-          placeholder="Search address, airport or hotel"
+          placeholder={
+            airportsOnly
+              ? 'Airport name, city or code'
+              : 'Search address, airport or hotel'
+          }
           placeholderTextColor={COLORS.placeholder}
           autoCorrect={false}
           accessibilityLabel="Search for a place"
@@ -275,7 +307,7 @@ const PlaceSearchScreen = ({
                 <TouchableOpacity
                   key={option.id}
                   style={[styles.row, index > 0 && styles.rowBorder]}
-                  onPress={() => onSelect(option.place)}
+                  onPress={() => handleSelect(option.place)}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                 >
@@ -297,13 +329,15 @@ const PlaceSearchScreen = ({
         ))}
         {addressOptions.length > 0 ? (
           <View>
-            <Text style={styles.sectionTitle}>ADDRESSES</Text>
+            <Text style={styles.sectionTitle}>
+              {airportsOnly ? 'MORE AIRPORTS' : 'ADDRESSES'}
+            </Text>
             <View style={styles.card}>
               {addressOptions.map((option, index) => (
                 <TouchableOpacity
                   key={option.id}
                   style={[styles.row, index > 0 && styles.rowBorder]}
-                  onPress={() => onSelect(option.place)}
+                  onPress={() => handleSelect(option.place)}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                 >
@@ -327,16 +361,29 @@ const PlaceSearchScreen = ({
           </View>
         ) : null}
         {search.searching && addressOptions.length === 0 ? (
-          <Text style={styles.searching}>Searching addresses…</Text>
+          <Text style={styles.searching}>
+            {airportsOnly ? 'Searching airports…' : 'Searching addresses…'}
+          </Text>
         ) : null}
-        {visibleSections.length === 0 &&
+        {!isAuthenticated && onOpenLogin && typed ? (
+          <View style={styles.signIn}>
+            <Text style={styles.emptyText}>
+              Sign in to search every address and airport on the map.
+            </Text>
+            <Button label="Sign in" size="sm" onPress={onOpenLogin} />
+          </View>
+        ) : null}
+        {(isAuthenticated || !onOpenLogin) &&
+        visibleSections.length === 0 &&
         addressOptions.length === 0 &&
         !search.searching &&
         !search.error ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>No matching place</Text>
             <Text style={styles.emptyText}>
-              Try an airport, hotel or landmark name
+              {airportsOnly
+                ? 'Try the city or the full airport name'
+                : 'Try an airport, hotel or landmark name'}
               {supportPhone ? `, or call us at ${supportPhone}` : ''}.
             </Text>
           </View>
@@ -424,6 +471,7 @@ const styles = StyleSheet.create({
   },
   rowSubtitle: { fontSize: 12.5, color: COLORS.muted },
   searching: { marginTop: 18, marginLeft: 4, color: COLORS.muted },
+  signIn: { alignItems: 'center', gap: 12, paddingTop: 28 },
   empty: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 24 },
   emptyTitle: {
     fontSize: 17,

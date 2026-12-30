@@ -18,7 +18,9 @@ import {
 } from '../live/geo';
 
 const CAR = require('../assest/images/mapcar.png');
-const LINE = '#2563EB';
+/** The app's black with a gold edge: stands out on the light map. */
+const LINE = '#1C1C21';
+const EDGE = '#C9A46A';
 
 /** The drive lasts as long as the time between two positions, within these. */
 const MIN_GLIDE_MS = 800;
@@ -40,17 +42,25 @@ export type Pose = Point & { heading: number; along: number | null };
 
 export const RoadLine = ({ points }: { points: Point[] }) =>
   points.length > 1 ? (
-    <Polyline
-      coordinates={points.map(point => ({
-        latitude: point.lat,
-        longitude: point.lng,
-      }))}
-      strokeColor={LINE}
-      strokeWidth={5}
-      lineCap="round"
-      lineJoin="round"
-      zIndex={2}
-    />
+    <>
+      {[
+        { color: EDGE, width: 10, zIndex: 1 },
+        { color: LINE, width: 5, zIndex: 2 },
+      ].map(({ color, width, zIndex }) => (
+        <Polyline
+          key={color}
+          coordinates={points.map(point => ({
+            latitude: point.lat,
+            longitude: point.lng,
+          }))}
+          strokeColor={color}
+          strokeWidth={width}
+          lineCap="round"
+          lineJoin="round"
+          zIndex={zIndex}
+        />
+      ))}
+    </>
   ) : null;
 
 const poseOnRoad = (road: Road, along: number): Pose => ({

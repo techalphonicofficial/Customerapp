@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import {
   GoogleSignin,
   isErrorWithCode,
@@ -13,7 +12,15 @@ import {
  * matches that one by package name + SHA-1.
  */
 export const GOOGLE_WEB_CLIENT_ID =
-  '33279974722-5dits864lpujavsrn4nemm9i77ur38ts.apps.googleusercontent.com';
+  '905544711310-goger210gn2d727s2gl7fdvhggn9ejtl.apps.googleusercontent.com';
+
+/**
+ * iOS client ID, from the same Google Cloud project as the web client (the
+ * same one as in GoogleService-Info.plist). Its reversed form is a URL scheme
+ * in Info.plist: change both together.
+ */
+export const GOOGLE_IOS_CLIENT_ID =
+  '905544711310-nfuacgl92fb25erfbaccdd8fnhp6o946.apps.googleusercontent.com';
 
 export type GoogleResult =
   | { type: 'success'; idToken: string }
@@ -71,18 +78,12 @@ const describeError = (code: string | undefined): string => {
 
 /** Opens the Google account picker and returns the idToken for the backend. */
 export const getGoogleIdToken = async (): Promise<GoogleResult> => {
-  if (Platform.OS !== 'android') {
-    // iOS needs its own iOS client ID and URL scheme first.
-    logGoogleError('STOP: no iOS client ID yet', { platform: Platform.OS });
-    return {
-      type: 'error',
-      message:
-        'Google sign-in is not available on iPhone yet. Please use your phone or email.',
-    };
-  }
   try {
     logGoogle('1. start', { webClientId: GOOGLE_WEB_CLIENT_ID });
-    GoogleSignin.configure({ webClientId: GOOGLE_WEB_CLIENT_ID });
+    GoogleSignin.configure({
+      webClientId: GOOGLE_WEB_CLIENT_ID,
+      iosClientId: GOOGLE_IOS_CLIENT_ID,
+    });
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     logGoogle('2. Play services OK');
 

@@ -1,11 +1,13 @@
 /**
- * Step 5 "Flight": only when the quote says airport.pickup or
- * airport.returnPickup. Everything is optional; Meet & Greet is chosen here.
+ * Step 5 "Flight": trips from or to an airport. A pickup at the airport needs
+ * the flight number, a drop-off may have one; Meet & Greet is chosen here.
  */
 import React from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { formatMoney } from '../../api';
 import { COLORS } from '../ui';
+import FlightFields from './FlightFields';
+import { flightProblem, FlightNeeds, signProblem } from './flights';
 import {
   Draft,
   Field,
@@ -20,8 +22,8 @@ import {
 type StepFlightProps = {
   draft: Draft;
   update: UpdateDraft;
-  airportPickup: boolean;
-  returnPickup: boolean;
+  needs: FlightNeeds;
+  meetGreetKind: 'priced' | 'request' | null;
   meetGreetFee: number;
   error: string;
   onRetry?: () => void;
@@ -38,23 +40,11 @@ type StepFlightProps = {
   changeMode?: boolean;
 };
 
-const isShortFlight = (value: string) => value.trim().length === 1;
-
-export const flightProblem = (
-  draft: Draft,
-  airportPickup: boolean,
-  returnPickup: boolean,
-) =>
-  (airportPickup && isShortFlight(draft.flight)) ||
-  (returnPickup && isShortFlight(draft.returnFlight))
-    ? 'Enter the full flight number, like AC 123.'
-    : null;
-
 const StepFlight = ({
   draft,
   update,
-  airportPickup,
-  returnPickup,
+  needs,
+  meetGreetKind,
   meetGreetFee,
   error,
   onRetry,
@@ -66,9 +56,16 @@ const StepFlight = ({
   top,
   changeMode = false,
 }: StepFlightProps) => {
-  const problem = changeMode
-    ? null
-    : flightProblem(draft, airportPickup, returnPickup);
+  const { arrival, returnArrival, departure } = needs;
+  const noSign = changeMode ? null : signProblem(draft, meetGreetKind);
+  const problem = changeMode ? null : flightProblem(draft, needs) ?? noSign;
+  const isRequired = arrival === 'required' || returnArrival === 'required';
+  const canSkip = !isRequired && !noSign;
+  // One "Skip" on the page, and only when nothing has to be filled in.
+  const skip = canSkip ? { action: 'Skip', onAction: onSkip } : {};
+  const isPriced = meetGreetKind === 'priced';
+  const isMeetGreet = isPriced ? draft.meetGreet : draft.meetGreetRequest;
+  const hasArrival = arrival !== null || returnArrival !== null;
   return (
     <StepLayout
       top={top}
@@ -85,94 +82,111 @@ const StepFlight = ({
       <Text style={styles.intro}>
         {changeMode
           ? 'Your flight number and name sign stay as they are. Change them with "Edit details" on your trip.'
-          : 'Your chauffeur follows your flight and waits if it lands late. You can skip this and add it later.'}
+          : isRequired
+          ? 'We need your flight number for an airport pickup. Your chauffeur follows the flight and waits if it lands late.'
+          : hasArrival
+          ? 'Your chauffeur follows your flight and waits if it lands late. You can skip this.'
+          : 'Tell us your flight, so your chauffeur knows the terminal. You can skip this.'}
       </Text>
 
-      {airportPickup && !changeMode ? (
+      {arrival && !changeMode ? (
         <>
-          <SectionTitle action="Skip" onAction={onSkip}>
-            Arriving flight
-          </SectionTitle>
+          <SectionTitle {...skip}>Arriving flight</SectionTitle>
           <View style={shared.card}>
-            <Field
-              label="Flight number (optional)"
-              value={draft.flight}
-              onChangeText={flight => update({ flight })}
-              placeholder="AC 123"
-              autoCapitalize="characters"
-              maxLength={12}
-            />
-            <Field
-              label="Airline (optional)"
-              value={draft.airline}
-              onChangeText={airline => update({ airline })}
-              placeholder="Air Canada"
-              maxLength={80}
+            <FlightFields
+              required={arrival === 'required'}
+              airline={draft.airline}
+              number={draft.flight}
+              onChange={({ airline = draft.airline, number = draft.flight }) =>
+                update({ airline: airline, flight: number })
+              }
             />
           </View>
         </>
       ) : null}
 
-      {returnPickup && !changeMode ? (
+      {departure && !changeMode ? (
         <>
-          <SectionTitle
-            action={airportPickup ? undefined : 'Skip'}
-            onAction={airportPickup ? undefined : onSkip}
-          >
+          <SectionTitle {...(arrival ? {} : skip)}>
+            Departing flight
+          </SectionTitle>
+          <View style={shared.card}>
+            <FlightFields
+              required={false}
+              airline={draft.departureAirline}
+              number={draft.departureFlight}
+              onChange={({
+                airline = draft.departureAirline,
+                number = draft.departureFlight,
+              }) =>
+                update({ departureAirline: airline, departureFlight: number })
+              }
+            />
+          </View>
+        </>
+      ) : null}
+
+      {returnArrival && !changeMode ? (
+        <>
+          <SectionTitle {...(arrival || departure ? {} : skip)}>
             Return flight
           </SectionTitle>
           <View style={shared.card}>
-            <Field
-              label="Flight number (optional)"
-              value={draft.returnFlight}
-              onChangeText={returnFlight => update({ returnFlight })}
-              placeholder="AC 456"
-              autoCapitalize="characters"
-              maxLength={12}
-            />
-            <Field
-              label="Airline (optional)"
-              value={draft.returnAirline}
-              onChangeText={returnAirline => update({ returnAirline })}
-              placeholder="Air Canada"
-              maxLength={80}
+            <FlightFields
+              required={returnArrival === 'required'}
+              airline={draft.returnAirline}
+              number={draft.returnFlight}
+              onChange={({
+                airline = draft.returnAirline,
+                number = draft.returnFlight,
+              }) => update({ returnAirline: airline, returnFlight: number })}
             />
           </View>
         </>
       ) : null}
 
-      <SectionTitle>At arrivals</SectionTitle>
-      <View style={shared.card}>
-        {changeMode ? null : (
-          <Field
-            label="Name on the sign (optional)"
-            value={draft.nameSign}
-            onChangeText={nameSign => update({ nameSign })}
-            placeholder="Who are we meeting?"
-            maxLength={120}
-          />
-        )}
-        {airportPickup ? (
-          <View style={styles.switchRow}>
-            <View style={shared.flex}>
-              <Text style={styles.rowLabel}>Meet &amp; Greet</Text>
-              <Text style={styles.rowHint}>
-                Your chauffeur waits inside at arrivals with your name ·{' '}
-                {formatMoney(meetGreetFee)}
-              </Text>
+      {meetGreetKind ? (
+        <>
+          <SectionTitle>At arrivals</SectionTitle>
+          <View style={shared.card}>
+            <View style={styles.switchRow}>
+              <View style={shared.flex}>
+                <Text style={styles.rowLabel}>Meet &amp; Greet</Text>
+                <Text style={styles.rowHint}>
+                  Your chauffeur waits inside at arrivals with your name ·{' '}
+                  {formatMoney(meetGreetFee)}
+                </Text>
+              </View>
+              <Switch
+                value={isMeetGreet}
+                onValueChange={on =>
+                  update(
+                    isPriced ? { meetGreet: on } : { meetGreetRequest: on },
+                  )
+                }
+                trackColor={{ false: '#D5D9E2', true: COLORS.brand }}
+                thumbColor="#FFFFFF"
+                accessibilityLabel="Meet and Greet"
+              />
             </View>
-            <Switch
-              value={draft.meetGreet}
-              onValueChange={meetGreet => update({ meetGreet })}
-              trackColor={{ false: '#D5D9E2', true: COLORS.brand }}
-              thumbColor="#FFFFFF"
-              accessibilityLabel="Meet and Greet"
-            />
+            {isMeetGreet && !changeMode ? (
+              <Field
+                label="Name on the sign"
+                value={draft.nameSign}
+                onChangeText={nameSign => update({ nameSign })}
+                placeholder="Who are we meeting?"
+                maxLength={120}
+              />
+            ) : null}
           </View>
-        ) : null}
-      </View>
+        </>
+      ) : null}
 
-      {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+      {problem ? (
+        <Text style={[styles.problem, problem.missing && styles.missing]}>
+          {problem.text}
+        </Text>
+      ) : null}
       <StepError message={error} onRetry={onRetry} />
     </StepLayout>
   );
@@ -190,6 +204,7 @@ const styles = StyleSheet.create({
   rowLabel: { fontSize: 15, fontWeight: '600', color: COLORS.ink },
   rowHint: { fontSize: 12, lineHeight: 17, color: COLORS.muted, marginTop: 2 },
   problem: { fontSize: 13, color: COLORS.error, marginTop: 12 },
+  missing: { color: COLORS.muted },
 });
 
 export default StepFlight;
